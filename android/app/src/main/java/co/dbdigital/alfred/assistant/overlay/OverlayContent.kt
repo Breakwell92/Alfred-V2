@@ -39,8 +39,10 @@ private val SwipeDismissDistance = 120.dp
 private val SwipeDismissVelocity = 1000.dp // per second
 
 /**
- * Bottom card on a translucent scrim. Rendering is driven only by [ui]; a tap on the scrim
- * or a downward swipe on the card calls [onDismiss].
+ * Bottom card on a translucent scrim. Rendering is driven only by [ui]: a status line for the
+ * state, the transcript, then the live partial while listening. A tap on the card calls
+ * [onTapCard] (cut speech short / listen again); a tap on the scrim or a downward swipe on the
+ * card calls [onDismiss].
  */
 @Composable
 fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: () -> Unit) {
@@ -87,21 +89,36 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                stateLine(current.state)?.let {
+                val state = current.state
+                stateLine(state)?.let {
                     Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
-                current.transcript.forEach { (role, text) ->
+                current.transcript.forEach { (role, text) -> TranscriptLine(role, text) }
+                if (state is OverlayState.Listening && state.partial.isNotBlank()) {
+                    TranscriptLine(Role.USER, state.partial)
+                }
+                if (state is OverlayState.Error) {
                     Text(
-                        text = text,
+                        text = state.message,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (role == Role.USER) FontWeight.Normal else FontWeight.Medium,
-                        color = if (role == Role.USER) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TranscriptLine(role: Role, text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = if (role == Role.USER) FontWeight.Normal else FontWeight.Medium,
+        color = if (role == Role.USER) MaterialTheme.colorScheme.onSurfaceVariant
+        else MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 /**
@@ -141,9 +158,9 @@ private class SwipeDownToDismiss(
 
 private fun stateLine(state: OverlayState): String? = when (state) {
     OverlayState.Idle -> null
-    is OverlayState.Listening -> if (state.partial.isBlank()) "Listening…" else "Listening… ${state.partial}"
+    is OverlayState.Listening -> "Listening…"
     OverlayState.Thinking -> "Thinking…"
-    is OverlayState.Speaking -> "Speaking…"
-    is OverlayState.Error -> state.message
+    is OverlayState.Speaking -> null
+    is OverlayState.Error -> null
     OverlayState.Done -> null
 }

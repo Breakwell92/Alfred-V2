@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
@@ -24,19 +25,25 @@ import co.dbdigital.alfred.AlfredTheme
 import co.dbdigital.alfred.assistant.overlay.OverlayContent
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
-import co.dbdigital.alfred.llm.Role
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * The assistant overlay. Hosts Compose, so it supplies its own lifecycle, view-model store and
- * saved-state registry. For now it shows a placeholder; Task 7 swaps [ui]'s source for the
- * conversation controller.
+ * saved-state registry. Each show runs a fresh [ConversationController] (fresh history) in a
+ * scope that ends when the overlay hides; [ui] mirrors the active controller.
  */
 class AlfredSession(
     context: Context,
     private val activityStarter: SessionActivityStarter,
+    private val controllerFactory: ConversationController.Factory,
 ) : VoiceInteractionSession(context), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -47,10 +54,11 @@ class AlfredSession(
     override val viewModelStore: ViewModelStore get() = store
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
 
-    private val _ui = MutableStateFlow(
-        OverlayUi(OverlayState.Idle, listOf(Role.ASSISTANT to "Alfred is here.")),
-    )
+    private val _ui = MutableStateFlow(IDLE)
     val ui: StateFlow<OverlayUi> = _ui.asStateFlow()
+
+    private var conversationScope: CoroutineScope? = null
+    private var controller: ConversationController? = null
 
     private val starter: (Intent) -> Unit = { startAssistantActivity(it) }
 
@@ -69,7 +77,7 @@ class AlfredSession(
         installOwners(this)
         setContent {
             AlfredTheme {
-                OverlayContent(ui = ui, onTapCard = {}, onDismiss = { hide() })
+                OverlayContent(ui = ui, onTapCard = { controller?.onCardTapped() }, onDismiss = { hide() })
             }
         }
     }
@@ -82,9 +90,11 @@ class AlfredSession(
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
+        startConversation()
     }
 
     override fun onHide() {
+        endConversation()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         activityStarter.clear(starter)
@@ -92,15 +102,42 @@ class AlfredSession(
     }
 
     override fun onDestroy() {
+        endConversation()
         activityStarter.clear(starter)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
         super.onDestroy()
     }
 
+    /** Replaces any running conversation with a new one. Called on every show, so history starts fresh. */
+    private fun startConversation() {
+        endConversation()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
+        val c = controllerFactory.create(scope)
+        conversationScope = scope
+        controller = c
+        scope.launch { c.ui.collect { _ui.value = it } }
+        scope.launch { c.closeRequests.collect { hide() } }
+        c.start()
+    }
+
+    private fun endConversation() {
+        controller?.cancel()
+        controller = null
+        conversationScope?.cancel()
+        conversationScope = null
+        _ui.value = IDLE
+    }
+
     private fun installOwners(view: View) {
         view.setViewTreeLifecycleOwner(this)
         view.setViewTreeViewModelStoreOwner(this)
         view.setViewTreeSavedStateRegistryOwner(this)
+    }
+
+    private companion object {
+        const val TAG = "Alfred/Assistant"
+        val IDLE = OverlayUi(OverlayState.Idle, emptyList())
+        val errorHandler = CoroutineExceptionHandler { _, e -> Log.e(TAG, "Conversation failed", e) }
     }
 }

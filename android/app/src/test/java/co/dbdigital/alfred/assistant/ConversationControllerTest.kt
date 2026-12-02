@@ -1,0 +1,296 @@
+package co.dbdigital.alfred.assistant
+
+import co.dbdigital.alfred.assistant.overlay.OverlayState
+import co.dbdigital.alfred.llm.Conversation
+import co.dbdigital.alfred.llm.FakeLlmProvider
+import co.dbdigital.alfred.llm.LlmError
+import co.dbdigital.alfred.llm.LlmProvider
+import co.dbdigital.alfred.llm.LlmReply
+import co.dbdigital.alfred.llm.Message
+import co.dbdigital.alfred.llm.Part
+import co.dbdigital.alfred.llm.Role
+import co.dbdigital.alfred.llm.StopReason
+import co.dbdigital.alfred.speech.SpeechErrorKind
+import co.dbdigital.alfred.speech.SpeechEvent
+import co.dbdigital.alfred.speech.SpeechInput
+import co.dbdigital.alfred.speech.SpeechOutput
+import co.dbdigital.alfred.tools.ToolLoop
+import co.dbdigital.alfred.tools.ToolRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+
+/** Each listen() plays the next scripted list of events, then completes. Unscripted listens hear nothing. */
+private class FakeSpeechInput(vararg scripts: List<SpeechEvent>) : SpeechInput {
+    private val scripts = ArrayDeque(scripts.toList())
+    var listenCalls = 0
+    var stopCalls = 0
+
+    override fun listen(): Flow<SpeechEvent> {
+        listenCalls++
+        val script = scripts.removeFirstOrNull()
+        return flow {
+            if (script == null) awaitCancellation()
+            script.forEach { emit(it) }
+        }
+    }
+
+    override fun stop() {
+        stopCalls++
+    }
+}
+
+/** Records what was spoken. With [suspendSpeech], speak() waits until [release] or [stop]. */
+private class FakeSpeechOutput(private val suspendSpeech: Boolean = false) : SpeechOutput {
+    val spoken = mutableListOf<String>()
+    var stopCalls = 0
+    private var gate = CompletableDeferred<Unit>()
+
+    override suspend fun speak(text: String) {
+        spoken += text
+        if (suspendSpeech) {
+            gate.await()
+            gate = CompletableDeferred()
+        }
+    }
+
+    fun release() {
+        gate.complete(Unit)
+    }
+
+    override fun stop() {
+        stopCalls++
+        gate.complete(Unit)
+    }
+}
+
+class ConversationControllerTest {
+    private val clock = Clock.fixed(Instant.parse("2026-12-02T09:00:00Z"), ZoneId.of("Europe/London"))
+
+    private fun text(t: String) = LlmReply(Message(Role.ASSISTANT, listOf(Part.Text(t))), StopReason.END_TURN)
+
+    private fun TestScope.controller(input: SpeechInput, output: SpeechOutput, provider: LlmProvider) =
+        ConversationController(
+            input = input,
+            output = output,
+            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            clock = clock,
+            scope = backgroundScope,
+        )
+
+    private fun TestScope.countCloses(c: ConversationController): () -> Int {
+        var closes = 0
+        backgroundScope.launch { c.closeRequests.collect { closes++ } }
+        return { closes }
+    }
+
+    /** advanceUntilIdle() ignores backgroundScope work, so advance virtual time explicitly. */
+    private fun TestScope.settle() {
+        advanceTimeBy(60_000)
+        runCurrent()
+    }
+
+    private fun Message.text() = parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
+
+    @Test
+    fun happyPathSpeaksReplyThenClosesAfterSilence() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Partial("what"), SpeechEvent.Final("what time is it")))
+        val output = FakeSpeechOutput()
+        val provider = FakeLlmProvider(text("It's nine."))
+        val c = controller(input, output, provider)
+        val closes = countCloses(c)
+
+        c.start()
+        runCurrent()
+        assertEquals(1, provider.received.size)
+        assertEquals(listOf("It's nine."), output.spoken)
+        assertEquals(OverlayState.Listening(""), c.ui.value.state)
+        assertEquals(listOf(Role.USER to "what time is it", Role.ASSISTANT to "It's nine."), c.ui.value.transcript)
+
+        advanceTimeBy(5_999)
+        runCurrent()
+        assertEquals(0, closes())
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun followUpKeepsHistory() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("q1")), listOf(SpeechEvent.Final("q2")))
+        val output = FakeSpeechOutput()
+        val provider = FakeLlmProvider(text("a1"), text("a2"))
+        val c = controller(input, output, provider)
+
+        c.start()
+        runCurrent()
+        assertEquals(2, provider.received.size)
+        val second = provider.received[1].messages
+        assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.USER), second.map { it.role })
+        assertEquals(listOf("q1", "a1", "q2"), second.map { it.text() })
+        assertEquals(listOf("a1", "a2"), output.spoken)
+    }
+
+    @Test
+    fun neverListensWhileSpeaking() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("hello")))
+        val output = FakeSpeechOutput(suspendSpeech = true)
+        val c = controller(input, output, FakeLlmProvider(text("Good morning.")))
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Speaking("Good morning."), c.ui.value.state)
+        assertEquals(1, input.listenCalls)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, input.listenCalls)
+
+        output.release()
+        runCurrent()
+        assertEquals(2, input.listenCalls)
+        assertEquals(OverlayState.Listening(""), c.ui.value.state)
+    }
+
+    @Test
+    fun tapDuringSpeechStopsAndListens() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("hello")))
+        val output = FakeSpeechOutput(suspendSpeech = true)
+        val c = controller(input, output, FakeLlmProvider(text("A very long answer.")))
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Speaking)
+
+        c.onCardTapped()
+        runCurrent()
+        assertEquals(1, output.stopCalls)
+        assertEquals(OverlayState.Listening(""), c.ui.value.state)
+        assertEquals(2, input.listenCalls)
+    }
+
+    @Test
+    fun missingApiKeySpeaksAndCloses() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("what time is it")))
+        val output = FakeSpeechOutput()
+        val provider = object : LlmProvider {
+            override suspend fun complete(conversation: Conversation): LlmReply = throw LlmError.MissingApiKey
+        }
+        val c = controller(input, output, provider)
+        val closes = countCloses(c)
+
+        c.start()
+        settle()
+        assertEquals(listOf(LlmError.MissingApiKey.spoken), output.spoken)
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun cancelMidRequestSpeaksNothing() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("what time is it")))
+        val output = FakeSpeechOutput()
+        val provider = object : LlmProvider {
+            override suspend fun complete(conversation: Conversation): LlmReply = awaitCancellation()
+        }
+        val c = controller(input, output, provider)
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Thinking, c.ui.value.state)
+
+        c.cancel()
+        settle()
+        assertTrue(output.spoken.isEmpty())
+        assertTrue(input.stopCalls >= 1)
+    }
+
+    @Test
+    fun permissionDeniedShowsError() = runTest {
+        val message = "I need microphone permission. Open the Alfred app to allow it."
+        val input = FakeSpeechInput(listOf(SpeechEvent.Error(SpeechErrorKind.PERMISSION_DENIED)))
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider())
+        val closes = countCloses(c)
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Error(message), c.ui.value.state)
+        assertEquals(listOf(message), output.spoken)
+
+        settle()
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun unavailableRecogniserDoesNotHang() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Error(SpeechErrorKind.UNAVAILABLE)))
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider())
+
+        c.start()
+        settle()
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(listOf("Speech recognition isn't available on this phone."), output.spoken)
+    }
+
+    @Test
+    fun noMatchOnFirstListenSaysSoThenCloses() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Error(SpeechErrorKind.NO_MATCH)))
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider())
+        val closes = countCloses(c)
+
+        c.start()
+        settle()
+        assertEquals(listOf("I didn't catch that."), output.spoken)
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun noMatchInFollowUpClosesSilently() = runTest {
+        val input = FakeSpeechInput(
+            listOf(SpeechEvent.Final("hi")),
+            listOf(SpeechEvent.Error(SpeechErrorKind.NO_MATCH)),
+        )
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider(text("Hello.")))
+        val closes = countCloses(c)
+
+        c.start()
+        settle()
+        assertEquals(listOf("Hello."), output.spoken)
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun partialResultsShowWhileListening() = runTest {
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> = flow {
+                emit(SpeechEvent.Partial("what ti"))
+                awaitCancellation()
+            }
+            override fun stop() = Unit
+        }
+        val c = controller(input, FakeSpeechOutput(), FakeLlmProvider())
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Listening("what ti"), c.ui.value.state)
+    }
+}
