@@ -164,14 +164,25 @@ class ReminderRepositoryTest {
 
     @Test fun incomingTombstoneBeatsDirtyDone() = runBlocking {
         seedOneOff()
-        repo.markDone("R1", Instant.ofEpochMilli(7_000))
-        assertTrue(repo.get("R1")!!.dirty)
 
-        // The server answers a later sync with R1 cancelled.
-        env.syncWith(SyncResponse(rev = 3, reminders = listOf(serverReminder("R1", "call mum", 3, deletedAt = 500))))
+        // Dan marks R1 done while a push is in flight, so it is still dirty (newer local
+        // version) when the response, which has R1 cancelled, is applied.
+        var edited = false
+        env.api.handler = {
+            if (!edited) {
+                edited = true
+                repo.markDone("R1", Instant.ofEpochMilli(7_000))
+                assertTrue(repo.get("R1")!!.dirty)
+                SyncResponse(rev = 3, reminders = listOf(serverReminder("R1", "call mum", 3, deletedAt = 500)))
+            } else {
+                SyncResponse(rev = 3)
+            }
+        }
+        env.engine.sync()
 
         val r = repo.get("R1")!!
         assertEquals(500L, r.deletedAt)
+        assertNull(r.doneAt)
         assertTrue(repo.live.first().isEmpty())
     }
 
