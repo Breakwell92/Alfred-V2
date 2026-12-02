@@ -43,6 +43,23 @@ npx @modelcontextprotocol/inspector
 
 Without the header, the connection is rejected with 401.
 
+## Tools
+
+Alfred reaches these over MCP at `/mcp`:
+
+- System: `ping`
+- Lists: `list_lists`, `create_list`, `add_item`, `list_items`, `complete_item`, `remove_item`
+- People: `add_person`, `update_person`, `find_person`, `list_people`, `add_gift_idea`, `list_gift_ideas`, `mark_gift_bought`
+- Facts: `remember_fact`, `recall_fact`, `forget_fact`, `list_facts`
+
+## Updating the server
+
+1. Stop the running server.
+2. `git pull`
+3. `cd server && cargo run --release`
+
+Migrations run on start, and `data/alfred.db` is kept, so your lists, people and facts survive. M3 adds new tables, so an M2 server must be updated before the app can sync people or facts.
+
 ## Tailscale
 
 1. Install Tailscale on the Mac and on the phone, and sign both into the same tailnet.
