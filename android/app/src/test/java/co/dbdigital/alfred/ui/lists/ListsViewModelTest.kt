@@ -18,7 +18,9 @@ import co.dbdigital.alfred.lists.SyncList
 import co.dbdigital.alfred.lists.SyncResponse
 import co.dbdigital.alfred.lists.SyncScheduler
 import co.dbdigital.alfred.lists.SyncStateStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -117,6 +119,57 @@ class ListsViewModelTest {
 
         val state = await { vm.state.first { it.loaded && it.tokenRejected } }
         assertFalse(state.offline)
+    }
+
+    private val shoppingResponse = SyncResponse(
+        3,
+        listOf(SyncList("L1", "Shopping", 1, 10, 10, null)),
+        listOf(serverItem("I1", "milk", 2), serverItem("I2", "eggs", 3)),
+    )
+
+    @Test fun refreshAfterConfiguringShowsLists() {
+        val vm = ListsViewModel(repo, settings)
+        assertFalse(await { vm.state.first { it.loaded } }.configured)
+
+        configure()
+        api.handler = { shoppingResponse }
+        vm.refresh()
+
+        val state = await { vm.state.first { it.configured && it.lists.isNotEmpty() } }
+        assertEquals(listOf("Shopping"), state.lists.map { it.name })
+        assertFalse(state.offline)
+        assertFalse(state.tokenRejected)
+    }
+
+    @Test fun refreshAfterFixingTokenClearsTokenRejected() {
+        configure()
+        api.failWith = SyncAuthException()
+        val vm = ListsViewModel(repo, settings)
+        await { vm.state.first { it.loaded && it.tokenRejected } }
+
+        api.failWith = null
+        api.handler = { shoppingResponse }
+        await { settings.setServer("https://mac.example.ts.net", "fixed-token") }
+        vm.refresh()
+
+        val state = await { vm.state.first { !it.tokenRejected && it.lists.isNotEmpty() } }
+        assertFalse(state.offline)
+    }
+
+    @Test fun overlappingRefreshesRunOneSync() {
+        configure()
+        val gate = CompletableDeferred<Unit>()
+        api.handler = { gate.await(); shoppingResponse }
+        val vm = ListsViewModel(repo, settings) // init starts a sync that blocks on the gate
+        await { while (api.calls.isEmpty()) delay(10) }
+
+        vm.refresh()
+        vm.refresh()
+        gate.complete(Unit)
+
+        await { vm.state.first { it.lists.isNotEmpty() } }
+        await { delay(200) }
+        assertEquals(1, api.calls.size)
     }
 
     @Test fun tickCallsSetDone() {

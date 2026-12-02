@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.dbdigital.alfred.data.AlfredSettings
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.remote.HttpMcpClient
 import co.dbdigital.alfred.remote.McpAuthException
 import co.dbdigital.alfred.remote.normaliseServerUrl
@@ -29,6 +30,7 @@ class SettingsViewModel @Inject constructor(
     private val calendars: CalendarGateway,
     private val speech: AndroidSpeechOutput,
     private val http: OkHttpClient,
+    private val lists: ListsRepository,
 ) : ViewModel() {
     /** UK voices the TTS engine offers; null until loaded. */
     val voices = MutableStateFlow<List<VoiceOption>?>(null)
@@ -73,7 +75,12 @@ class SettingsViewModel @Inject constructor(
             return@launch
         }
         normaliseServerUrl(url)
-            .onSuccess { repo.setServer(it, token); serverStatus.value = "Saved" }
+            .onSuccess {
+                repo.setServer(it, token)
+                serverStatus.value = "Saved"
+                // Pull the lists with the new server/token straight away.
+                lists.requestSync()
+            }
             .onFailure { serverStatus.value = it.message }
     }
 

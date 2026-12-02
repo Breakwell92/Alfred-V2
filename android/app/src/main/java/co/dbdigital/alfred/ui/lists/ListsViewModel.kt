@@ -9,6 +9,7 @@ import co.dbdigital.alfred.lists.ListSummary
 import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.lists.SyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -47,13 +48,20 @@ class ListsViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewState())
 
+    private var refreshJob: Job? = null
+
     init {
         refresh()
     }
 
-    /** Syncs now, so the overview is fresh and the offline note reflects reality. */
+    /**
+     * Syncs now, so the overview is fresh and the offline note reflects reality. Called on
+     * creation and whenever the screen resumes; a call while a refresh is still running is
+     * dropped (the repository's lock would only queue a redundant second sync).
+     */
     fun refresh() {
-        viewModelScope.launch { repo.sync() }
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch { repo.sync() }
     }
 }
 

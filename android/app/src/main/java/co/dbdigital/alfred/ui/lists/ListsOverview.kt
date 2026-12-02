@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 const val NOT_CONFIGURED_MESSAGE = "Connect the Alfred server in Settings to see your lists."
@@ -24,6 +26,9 @@ const val OFFLINE_NOTE = "Offline. Showing saved lists."
 @Composable
 fun ListsOverview(onOpenList: (String) -> Unit, vm: ListsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // The view model outlives trips to Settings and the app going to the background, so
+    // re-sync whenever the screen comes back (overlapping calls are dropped by the VM).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Lists", style = MaterialTheme.typography.titleMedium)
         when {
