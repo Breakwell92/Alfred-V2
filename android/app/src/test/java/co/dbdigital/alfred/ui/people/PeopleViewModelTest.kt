@@ -119,7 +119,7 @@ class PeopleViewModelTest {
         assertEquals(Triple(3, 14, 1990), Triple(saved.birthdayMonth, saved.birthdayDay, saved.birthdayYear))
         assertEquals(listOf("An", "Nan"), saved.nicknames)
 
-        vm.save(PersonEdit.from(saved).copy(month = null, day = null, year = ""))
+        vm.save(PersonEdit.from(saved).copy(month = null, day = null))
         val cleared = await { vm.state.first { it.person?.birthdayMonth == null && it.person?.name == "Annie" } }.person!!
         assertNull(cleared.birthdayDay)
         assertNull(cleared.birthdayYear)
@@ -182,5 +182,16 @@ class PeopleViewModelTest {
         assertEquals("Katie", vm.draft.value!!.name)
         assertEquals("", vm.draft.value!!.notes)
         assertTrue(vm.draft.value != vm.baseline.value)
+    }
+
+    @Test fun untouchedDraftFollowsRowChange() {
+        val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        await { vm.draft.first { it != null } }
+
+        await { repo.updatePerson(kate.id, notes = "likes tea") }
+
+        await { vm.draft.first { it?.notes == "likes tea" } }
+        assertEquals(vm.baseline.value, vm.draft.value)
     }
 }

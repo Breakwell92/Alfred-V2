@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Day and month dropdowns (each with "None") plus an optional year. Clearing either removes the birthday. */
+/** Day and month dropdowns (each with "None") plus an optional year. Clearing both removes the birthday; one without the other is an error. */
 @Composable
 fun BirthdayFields(
     month: Int?,
@@ -155,24 +155,24 @@ fun PersonDetailScreen(onBack: () -> Unit, vm: PersonDetailViewModel = hiltViewM
             Button(onClick = { vm.save(edit) }, enabled = changed, modifier = Modifier.fillMaxWidth()) { Text("Save") }
 
             Text("Gift ideas", style = MaterialTheme.typography.titleMedium)
-            var draft by rememberSaveable { mutableStateOf("") }
+            var giftDraft by rememberSaveable { mutableStateOf("") }
             fun submit() {
-                if (draft.isNotBlank()) {
-                    vm.addGiftIdea(draft)
-                    draft = ""
+                if (giftDraft.isNotBlank()) {
+                    vm.addGiftIdea(giftDraft)
+                    giftDraft = ""
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
+                    value = giftDraft,
+                    onValueChange = { giftDraft = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     placeholder = { Text("Add a gift idea") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
-                Button(onClick = { submit() }, enabled = draft.isNotBlank()) { Text("Add") }
+                Button(onClick = { submit() }, enabled = giftDraft.isNotBlank()) { Text("Add") }
             }
             state.gifts.forEach { gift ->
                 key(gift.id) {

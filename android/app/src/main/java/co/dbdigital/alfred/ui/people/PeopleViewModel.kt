@@ -54,10 +54,11 @@ sealed interface BirthdayParse {
     data object Invalid : BirthdayParse
 }
 
-/** Needs month and day together, a day the month has (29 Feb is fine) and a blank or four-digit year. */
+/** Month and day together (or neither), a day the month has (29 Feb is fine) and a blank or four-digit year. */
 fun parseBirthday(month: Int?, day: Int?, year: String): BirthdayParse {
     val y = year.trim()
-    if (month == null && day == null) return if (y.isEmpty()) BirthdayParse.Valid(null) else BirthdayParse.Invalid
+    // Month and day both cleared means no birthday, whatever the year field still holds.
+    if (month == null && day == null) return BirthdayParse.Valid(null)
     if (month == null || day == null || day > daysInMonth(month)) return BirthdayParse.Invalid
     val yearValue = if (y.isEmpty()) null else y.toIntOrNull()?.takeIf { it in 1000..9999 } ?: return BirthdayParse.Invalid
     return BirthdayParse.Valid(Birthday(month, day, yearValue))
@@ -194,8 +195,9 @@ class PersonDetailViewModel @Inject constructor(
             repo.person(personId).collect { person ->
                 if (person != null) {
                     val stored = PersonEdit.from(person)
+                    val untouched = _draft.value == null || _draft.value == _baseline.value
                     _baseline.value = stored
-                    if (_draft.value == null) _draft.value = stored
+                    if (untouched) _draft.value = stored
                 }
             }
         }
