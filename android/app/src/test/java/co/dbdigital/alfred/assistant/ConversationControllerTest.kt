@@ -465,4 +465,27 @@ class ConversationControllerTest {
         assertEquals(1, failProvider.received.size)
         assertFalse(failProvider.received[0].dynamicSystem.contains("What you know"))
     }
+
+    @Test
+    fun endedConversationHandsHistoryToExtractionOnce() = runTest {
+        val provider = FakeLlmProvider(text("Noted."))
+        val ended = mutableListOf<List<Message>>()
+        val c = ConversationController(
+            input = FakeSpeechInput(listOf(SpeechEvent.Final("my car reg is XY34 ZZZ"))),
+            output = FakeSpeechOutput(),
+            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            clock = clock,
+            scope = backgroundScope,
+            onConversationEnded = { ended += it },
+        )
+
+        c.start()
+        runCurrent()
+        assertTrue(ended.isEmpty())
+        c.cancel()
+        c.cancel()
+
+        assertEquals(1, ended.size)
+        assertEquals(listOf("my car reg is XY34 ZZZ", "Noted."), ended.single().map { it.text() })
+    }
 }

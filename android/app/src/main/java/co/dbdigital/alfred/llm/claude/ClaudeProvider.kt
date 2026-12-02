@@ -16,7 +16,7 @@ import java.time.Duration
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The only class that calls the Anthropic SDK client. */
+/** Owns the Anthropic SDK client (one per API key); [ClaudeFactExtractor] reuses it. */
 @Singleton
 class ClaudeProvider @Inject constructor(
     private val settings: SettingsRepository,
@@ -43,8 +43,8 @@ class ClaudeProvider @Inject constructor(
         return reply
     }
 
-    /** Cached per key; rebuilt (and the old one closed) when the key changes. */
-    private fun client(key: String): AnthropicClient = synchronized(lock) {
+    /** Cached per key; rebuilt (and the old one closed) when the key changes. Shared with [ClaudeFactExtractor]. */
+    internal fun client(key: String): AnthropicClient = synchronized(lock) {
         cachedClient?.takeIf { cachedKey == key } ?: run {
             cachedClient?.close()
             AnthropicOkHttpClient.builder().apiKey(key)

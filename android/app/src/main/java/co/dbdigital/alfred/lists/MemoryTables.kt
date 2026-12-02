@@ -248,4 +248,8 @@ interface PendingExtractionDao {
 
     @Query("DELETE FROM pending_extractions WHERE id = :id")
     suspend fun delete(id: Long)
+
+    /** Keeps the [keep] newest transcripts, dropping the oldest. */
+    @Query("DELETE FROM pending_extractions WHERE id NOT IN (SELECT id FROM pending_extractions ORDER BY id DESC LIMIT :keep)")
+    suspend fun keepNewest(keep: Int)
 }

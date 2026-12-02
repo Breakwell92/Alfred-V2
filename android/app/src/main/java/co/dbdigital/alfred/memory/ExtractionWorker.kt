@@ -1,0 +1,159 @@
+package co.dbdigital.alfred.memory
+
+import android.content.Context
+import android.util.Log
+import androidx.hilt.work.HiltWorker
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkRequest
+import androidx.work.WorkerParameters
+import co.dbdigital.alfred.lists.PendingExtractionDao
+import co.dbdigital.alfred.lists.PendingExtractionEntity
+import co.dbdigital.alfred.lists.PersonEntity
+import co.dbdigital.alfred.llm.LlmError
+import co.dbdigital.alfred.llm.Message
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "Alfred/Memory"
+
+/** Enqueues the background extraction job. */
+fun interface ExtractionScheduler {
+    fun enqueue()
+}
+
+/**
+ * Saves a finished conversation's transcript for extraction (unless [shouldExtract] skips it)
+ * and schedules the worker. At most [MAX_PENDING] transcripts wait; the oldest go first.
+ */
+class ExtractionQueue(
+    private val pending: PendingExtractionDao,
+    private val scheduler: ExtractionScheduler,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    suspend fun enqueue(history: List<Message>) {
+        if (!shouldExtract(history)) return
+        val transcript = extractionTranscript(history)
+        if (transcript.isBlank()) return
+        pending.insert(PendingExtractionEntity(transcript = transcript, createdAt = clock()))
+        pending.keepNewest(MAX_PENDING)
+        scheduler.enqueue()
+    }
+
+    companion object {
+        const val MAX_PENDING = 20
+    }
+}
+
+/**
+ * Processes the pending transcripts oldest first: extract, apply each fact, delete the
+ * transcript, request a sync. A failure counts an attempt; the third failure drops the
+ * transcript. Without an API key everything waits, untouched, for a later run.
+ */
+class ExtractionRunner(
+    private val pending: PendingExtractionDao,
+    private val extractor: FactExtractor,
+    private val memory: MemoryRepository,
+    private val requestSync: suspend () -> Unit,
+) {
+    enum class Outcome { Done, Retry }
+
+    suspend fun run(): Outcome {
+        var retry = false
+        for (row in pending.all()) {
+            val (existing, people) = memory.snapshot()
+            val facts = try {
+                extractor.extract(row.transcript, existing, people)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LlmError.MissingApiKey) {
+                Log.i(TAG, "No API key yet; ${pending.all().size} transcript(s) wait for extraction")
+                return Outcome.Done
+            } catch (e: Exception) {
+                if (failed(row, e)) retry = true
+                continue
+            }
+            apply(row, facts, people)
+        }
+        return if (retry) Outcome.Retry else Outcome.Done
+    }
+
+    /** Records a failed attempt; true when the transcript is kept for another try. */
+    private suspend fun failed(row: PendingExtractionEntity, e: Exception): Boolean {
+        val attempts = row.attempts + 1
+        val reason = e::class.simpleName
+        return if (attempts >= MAX_ATTEMPTS) {
+            pending.delete(row.id)
+            Log.w(TAG, "Extraction dropped transcript ${row.id} after $attempts failed attempts ($reason)")
+            false
+        } else {
+            pending.incrementAttempts(row.id)
+            Log.w(TAG, "Extraction attempt $attempts failed for transcript ${row.id} ($reason)")
+            true
+        }
+    }
+
+    private suspend fun apply(
+        row: PendingExtractionEntity,
+        facts: List<ExtractedFact>,
+        people: List<PersonEntity>,
+    ) {
+        val changed = mutableListOf<String>()
+        for (fact in facts) {
+            val outcome = try {
+                memory.upsertExtracted(fact.key, fact.value, matchPerson(fact.person, people))
+            } catch (e: IllegalArgumentException) {
+                // A key with no letters or digits: skip that fact, keep the rest.
+                Log.w(TAG, "Skipped an extracted fact with an unusable key")
+                continue
+            }
+            if (outcome != ExtractOutcome.Unchanged) changed += "${normaliseKey(fact.key)} (${outcome.name.lowercase()})"
+        }
+        pending.delete(row.id)
+        requestSync()
+        Log.i(TAG, if (changed.isEmpty()) "Extraction found nothing new" else "Extracted: ${changed.joinToString()}")
+    }
+
+    companion object {
+        const val MAX_ATTEMPTS = 3
+    }
+}
+
+/** Runs [ExtractionRunner] in the background once the network is available. */
+@HiltWorker
+class ExtractionWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val runner: ExtractionRunner,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = when (runner.run()) {
+        ExtractionRunner.Outcome.Done -> Result.success()
+        ExtractionRunner.Outcome.Retry -> Result.retry()
+    }
+
+    companion object {
+        const val UNIQUE_NAME = "alfred-extract"
+    }
+}
+
+/**
+ * Enqueues the unique extraction job, waiting for connectivity, with exponential backoff. A
+ * job queued while one runs is appended, so a transcript saved mid-run is still picked up.
+ */
+class WorkManagerExtractionScheduler(private val context: Context) : ExtractionScheduler {
+    override fun enqueue() {
+        val request = OneTimeWorkRequestBuilder<ExtractionWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.DEFAULT_BACKOFF_DELAY_MILLIS, TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(ExtractionWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+}

@@ -18,7 +18,11 @@ import co.dbdigital.alfred.lists.SyncEngine
 import co.dbdigital.alfred.lists.SyncScheduler
 import co.dbdigital.alfred.lists.SyncStateStore
 import co.dbdigital.alfred.lists.WorkManagerSyncScheduler
+import co.dbdigital.alfred.memory.ExtractionQueue
+import co.dbdigital.alfred.memory.ExtractionRunner
+import co.dbdigital.alfred.memory.FactExtractor
 import co.dbdigital.alfred.memory.MemoryRepository
+import co.dbdigital.alfred.memory.WorkManagerExtractionScheduler
 import co.dbdigital.alfred.people.PeopleRepository
 import dagger.Module
 import dagger.Provides
@@ -77,4 +81,16 @@ object ListsModule {
     @Provides @Singleton
     fun memoryRepository(dao: FactsDao, people: PeopleDao, engine: SyncEngine): MemoryRepository =
         MemoryRepository(dao, people, engine)
+
+    @Provides @Singleton
+    fun extractionQueue(@ApplicationContext context: Context, dao: PendingExtractionDao): ExtractionQueue =
+        ExtractionQueue(dao, WorkManagerExtractionScheduler(context))
+
+    @Provides
+    fun extractionRunner(
+        dao: PendingExtractionDao,
+        extractor: FactExtractor,
+        memory: MemoryRepository,
+        lists: ListsRepository,
+    ): ExtractionRunner = ExtractionRunner(dao, extractor, memory, requestSync = lists::requestSync)
 }
