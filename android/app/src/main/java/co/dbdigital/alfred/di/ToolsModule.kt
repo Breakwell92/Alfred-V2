@@ -1,0 +1,61 @@
+package co.dbdigital.alfred.di
+
+import co.dbdigital.alfred.assistant.ActivityStarter
+import co.dbdigital.alfred.assistant.SessionActivityStarter
+import co.dbdigital.alfred.tools.ConfirmationHandler
+import co.dbdigital.alfred.tools.LocalTool
+import co.dbdigital.alfred.tools.LocalToolSource
+import co.dbdigital.alfred.tools.ToolRegistry
+import co.dbdigital.alfred.tools.local.alarm.SetAlarmTool
+import co.dbdigital.alfred.tools.local.alarm.ShowAlarmsTool
+import co.dbdigital.alfred.tools.local.calendar.AndroidCalendarGateway
+import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
+import co.dbdigital.alfred.tools.local.calendar.CreateEventTool
+import co.dbdigital.alfred.tools.local.calendar.ListEventsTool
+import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
+import java.time.Clock
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class ToolsBindingsModule {
+    @Binds @IntoSet
+    abstract fun getCurrentTime(tool: GetCurrentTimeTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun setAlarm(tool: SetAlarmTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun showAlarms(tool: ShowAlarmsTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun listEvents(tool: ListEventsTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun createEvent(tool: CreateEventTool): LocalTool
+
+    @Binds
+    abstract fun calendarGateway(impl: AndroidCalendarGateway): CalendarGateway
+
+    @Binds
+    abstract fun activityStarter(impl: SessionActivityStarter): ActivityStarter
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object ToolsModule {
+    @Provides @Singleton
+    fun clock(): Clock = Clock.systemDefaultZone()
+
+    @Provides @Singleton
+    fun toolRegistry(local: LocalToolSource): ToolRegistry = ToolRegistry(listOf(local))
+
+    @Provides @Singleton
+    fun confirmationHandler(): ConfirmationHandler = ConfirmationHandler { _, _ -> true }
+}

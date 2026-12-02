@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="co.dbdigital.alfred.assistant.AlfredSessionService"
+    android:recognitionService="co.dbdigital.alfred.assistant.AlfredRecognitionService"
+    android:settingsActivity="co.dbdigital.alfred.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

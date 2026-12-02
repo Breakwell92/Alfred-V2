@@ -1,0 +1,147 @@
+# Alfred V2 (Android)
+
+A personal voice assistant for Android. Long-press the side key, speak, and Alfred answers aloud using Claude. M1 covers the assistant overlay, speech in and out, the Claude provider, a local tool layer, alarms and Google Calendar.
+
+## Prerequisites
+
+```sh
+brew install openjdk@21
+brew install --cask android-commandlinetools
+sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
+```
+
+The project compiles against SDK 37.2 (`minSdk` 29, `targetSdk` 37). Accept the licences with `sdkmanager --licenses` if prompted.
+
+Environment (add to `~/.zshrc`):
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$PATH:$ANDROID_HOME/platform-tools"
+```
+
+Create `android/local.properties` (git-ignored) with:
+
+```
+sdk.dir=/opt/homebrew/share/android-commandlinetools
+```
+
+## Build, test, install
+
+Run from this `android/` directory:
+
+```sh
+./gradlew :app:testDebugUnitTest      # unit tests
+./gradlew :app:assembleDebug          # build the debug APK
+./gradlew :app:installDebug           # install on the connected phone
+```
+
+## Preparing the phone
+
+1. Settings → About phone → Software information, then tap **Build number** 7 times to enable Developer options.
+2. Settings → Developer options → turn on **USB debugging**.
+3. Connect the phone by USB and accept the "Allow USB debugging" prompt.
+4. Check `adb devices` lists the phone, then run `./gradlew :app:installDebug`.
+
+## First run
+
+1. Open Alfred.
+2. Grant the microphone and calendar permissions when asked.
+3. Open Settings in the app and add your Claude API key. It is encrypted with the Android Keystore and stored on the device only, never in the repo.
+4. Defaults: model `claude-opus-5-5`, effort `low`. Optionally pick the default calendar there too.
+
+## Setting Alfred as the assistant on Samsung
+
+1. Settings → Apps → Choose default apps → **Digital assistant app** → Alfred.
+2. Settings → Advanced features → Side button → **Press and hold** → **Digital assistant**.
+
+The in-app home checklist has buttons that open both of these settings pages and ticks each row once done.
+
+## Lock screen
+
+Unverified: no device has been tested yet. To find out, lock the phone and long-press the side key, then note:
+
+- Does the overlay appear over the lock screen?
+- Does asking "show my alarms" (which opens the clock app) prompt for unlock?
+- Do the calendar and alarm tools still work while locked?
+
+Record the findings here once known.
+
+## Architecture
+
+Source is under `app/src/main/java/co/dbdigital/alfred/`:
+
+- `assistant/` voice interaction service, session, overlay UI and `ConversationController` (listen, ask, speak, repeat).
+- `speech/` `SpeechInput` and `SpeechOutput` interfaces with Android implementations.
+- `llm/` `LlmProvider` interface, Alfred's own request/response types, errors, system prompt; `llm/claude/` is the Claude implementation.
+- `tools/` `LocalTool`, `ToolRegistry`, `ToolLoop` (MCP-ready `ToolSource`); `tools/local/` holds time, alarm and calendar tools.
+- `data/` settings and the encrypted API key store.
+- `ui/` the home checklist and settings screens.
+- `di/` Hilt modules wiring it together.
+
+### Adding a local tool
+
+1. Write one class implementing `LocalTool` (a `definition` plus `call(args)`), annotated `@Inject constructor`.
+2. Add one `@Binds @IntoSet` function to `di/ToolsModule.kt`:
+
+```kotlin
+@Binds @IntoSet
+abstract fun myTool(tool: MyTool): LocalTool
+```
+
+Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`, because tools are sent to Claude with strict mode, which rejects them. Validate those bounds in `call` instead.
+
+## M1 acceptance checklist
+
+### DEV-105 Set up the Alfred V2 Android project
+- [ ] The app builds and runs on Dan's phone.
+- [ ] The API key can be entered in the app and is stored on the device, never committed to the repo.
+- [ ] The package layout (assistant, speech, llm, tools, ui, data) is in place.
+
+### DEV-106 Register Alfred as Android's default digital assistant with an overlay
+- [ ] Alfred can be picked as the default digital assistant.
+- [ ] Long-pressing power (or the assistant gesture) opens Alfred's overlay from any app, including the home screen.
+- [ ] The overlay works with the phone locked and unlocked, or clearly documents what happens on the lock screen.
+
+### DEV-107 Add speech in and speech out
+- [ ] Open the overlay, say a sentence, and see it transcribed accurately.
+- [ ] A reply is read aloud.
+- [ ] Speech can be interrupted.
+- [ ] The speech code sits behind small interfaces (SpeechInput, SpeechOutput).
+
+### DEV-108 LLM provider interface with a Claude implementation
+- [ ] Sending a plain question returns a short spoken-style answer from Claude.
+- [ ] A request that matches a tool returns a tool call in Alfred's own format.
+- [ ] Swapping in a dummy provider (for tests) needs no changes outside the llm package.
+- [ ] Network and API errors become clear messages Alfred can say out loud.
+
+### DEV-109 MCP-ready tool layer and the tool loop
+- [ ] A dummy local tool ("get current time") can be called by Claude end to end.
+- [ ] Adding a new local tool means writing one class and registering it, nothing else.
+- [ ] Tool errors are returned to Claude as tool results, not crashes.
+
+### DEV-110 Wire up the conversation flow in the overlay
+- [ ] Long-press power, ask a general question, hear Claude's answer.
+- [ ] A follow-up question uses the context of the first.
+- [ ] The overlay closes on its own after a short silence once the conversation ends.
+
+### DEV-111 Alarms tool
+- [ ] "Wake me up at 6:30" creates an alarm at 6:30 in the clock app without extra taps.
+- [ ] "Set an alarm for 7 on weekdays called gym" sets a repeating alarm with that label.
+- [ ] "Show my alarms" opens the alarm list.
+
+### DEV-112 Google Calendar tool
+- [ ] "What's on my calendar tomorrow?" reads tomorrow's events aloud in a short summary.
+- [ ] "Add lunch with Sam on Friday at 1" creates a one-hour event that appears in Google Calendar.
+- [ ] Times are correct for the UK time zone, including across the clock change.
+
+### Extra device checks
+- [ ] Settings: enter API key, kill app, reopen; key still set (masked).
+- [ ] First live request: if Claude returns HTTP 400, remove the two marked fallback lines in `ClaudeMapping.buildParams`.
+- [ ] Overlay: tap outside closes; swipe down anywhere on the card closes it.
+- [ ] Revoke mic permission; overlay says "I need microphone permission. Open the Alfred app to allow it."
+- [ ] Speech recognition uses Google's recogniser (not Alfred's stub); partial text appears live.
+- [ ] "Cancel my 6:30 alarm" and Alfred says it can't.
+- [ ] "Show my alarms" — check whether opening the clock hides the overlay before Alfred confirms.
+- [ ] Settings: default calendar picker lists writable calendars.
+- [ ] Home checklist: each button opens the right settings page and each row ticks after the action.
