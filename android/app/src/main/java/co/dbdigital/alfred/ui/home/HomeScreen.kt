@@ -23,10 +23,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import co.dbdigital.alfred.ui.lists.ListsOverview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,9 +81,11 @@ private fun Context.openAssistantSettings() = startFirstAvailable(
 )
 
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, vm: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val apiKeySet by vm.apiKeySet.collectAsStateWithLifecycle()
+    val serverConfigured by vm.serverConfigured.collectAsStateWithLifecycle()
+    var setupExpanded by rememberSaveable { mutableStateOf(false) }
     var mic by remember { mutableStateOf(context.granted(Manifest.permission.RECORD_AUDIO)) }
     var calendar by remember { mutableStateOf(CALENDAR_PERMISSIONS.all { context.granted(it) }) }
     var isDefault by remember { mutableStateOf(readIsDefaultAssistant(context)) }
@@ -103,47 +108,63 @@ fun HomeScreen(onOpenSettings: () -> Unit, vm: HomeViewModel = hiltViewModel()) 
         }
     }
 
-    val status = SetupStatus(mic, calendar, apiKeySet, isDefault)
+    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured)
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Alfred", style = MaterialTheme.typography.headlineMedium)
-        Text("Finish these steps to get Alfred ready.", style = MaterialTheme.typography.bodyMedium)
+        if (status.complete) {
+            TextButton(onClick = { setupExpanded = !setupExpanded }) { Text("Setup") }
+        } else {
+            Text("Finish these steps to get Alfred ready.", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (!status.complete || setupExpanded) {
 
-        SetupRow("Microphone", "So Alfred can hear you.", status.micGranted, "Allow microphone") {
-            if (permanentlyDenied(Manifest.permission.RECORD_AUDIO)) context.openAppDetails()
-            else {
-                markAsked(context, Manifest.permission.RECORD_AUDIO)
-                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            SetupRow("Microphone", "So Alfred can hear you.", status.micGranted, "Allow microphone") {
+                if (permanentlyDenied(Manifest.permission.RECORD_AUDIO)) context.openAppDetails()
+                else {
+                    markAsked(context, Manifest.permission.RECORD_AUDIO)
+                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }
-        }
-        SetupRow("Calendar", "So Alfred can read and add events.", status.calendarGranted, "Allow calendar") {
-            if (permanentlyDenied(*CALENDAR_PERMISSIONS)) context.openAppDetails()
-            else {
-                CALENDAR_PERMISSIONS.forEach { markAsked(context, it) }
-                calendarLauncher.launch(CALENDAR_PERMISSIONS)
+            SetupRow("Calendar", "So Alfred can read and add events.", status.calendarGranted, "Allow calendar") {
+                if (permanentlyDenied(*CALENDAR_PERMISSIONS)) context.openAppDetails()
+                else {
+                    CALENDAR_PERMISSIONS.forEach { markAsked(context, it) }
+                    calendarLauncher.launch(CALENDAR_PERMISSIONS)
+                }
             }
-        }
-        SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onOpenSettings)
-        SetupRow(
-            "Default assistant",
-            when (status.isDefaultAssistant) {
-                true -> "Alfred is your digital assistant."
-                false -> "Make Alfred answer the side key."
-                null -> "Check in Settings that Alfred is your digital assistant."
-            },
-            status.isDefaultAssistant == true,
-            "Set as digital assistant",
-        ) { context.openAssistantSettings() }
+            SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onOpenSettings)
+            SetupRow(
+                "Default assistant",
+                when (status.isDefaultAssistant) {
+                    true -> "Alfred is your digital assistant."
+                    false -> "Make Alfred answer the side key."
+                    null -> "Check in Settings that Alfred is your digital assistant."
+                },
+                status.isDefaultAssistant == true,
+                "Set as digital assistant",
+            ) { context.openAssistantSettings() }
+            SetupRow(
+                "Alfred server",
+                "So Alfred can keep your lists.",
+                status.serverConfigured,
+                "Add server",
+                onOpenSettings,
+            )
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Side key on Samsung", style = MaterialTheme.typography.titleSmall)
-                Text("Settings → Advanced features → Side button → Press and hold → Digital assistant")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Side key on Samsung", style = MaterialTheme.typography.titleSmall)
+                    Text("Settings → Advanced features → Side button → Press and hold → Digital assistant")
+                }
             }
         }
+
+        ListsOverview(onOpenList = onOpenList)
+
         Button(onClick = onOpenSettings, Modifier.fillMaxWidth()) { Text("Settings") }
     }
 }

@@ -8,6 +8,8 @@ import co.dbdigital.alfred.llm.Message
 import co.dbdigital.alfred.llm.Part
 import co.dbdigital.alfred.llm.Role
 import co.dbdigital.alfred.llm.SystemPrompt
+import co.dbdigital.alfred.remote.McpToolSource
+import co.dbdigital.alfred.remote.RemoteStatus
 import co.dbdigital.alfred.speech.SpeechErrorKind
 import co.dbdigital.alfred.speech.SpeechEvent
 import co.dbdigital.alfred.speech.SpeechInput
@@ -19,7 +21,9 @@ import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
@@ -47,6 +51,8 @@ class ConversationController(
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val followUpWindowMs: Long = 6000,
+    /** The Alfred server's tools; null leaves them out (tests that don't need them). */
+    private val remote: McpToolSource? = null,
 ) {
     private val _ui = MutableStateFlow(OverlayUi(OverlayState.Idle, emptyList()))
     val ui: StateFlow<OverlayUi> = _ui.asStateFlow()
@@ -58,7 +64,16 @@ class ConversationController(
     private var job: Job? = null
     private var followUp = false
 
-    fun start() = launchConversation(followUp = false)
+    /** Completes once the server's tools have arrived, or [REMOTE_TOOLS_DEADLINE_MS] after [start]. */
+    private var remoteTools: Deferred<Unit>? = null
+
+    fun start() {
+        remote?.let { r ->
+            r.prefetch()
+            remoteTools = scope.async { r.awaitTools(REMOTE_TOOLS_DEADLINE_MS) }
+        }
+        launchConversation(followUp = false)
+    }
 
     fun onCardTapped() {
         when (_ui.value.state) {
@@ -76,6 +91,7 @@ class ConversationController(
     fun cancel() {
         job?.cancel()
         job = null
+        remoteTools?.cancel()
         input.stop()
         output.stop()
     }
@@ -165,7 +181,10 @@ class ConversationController(
         history = history + Message(Role.USER, listOf(Part.Text(text)))
         setState(OverlayState.Thinking)
         val outcome = try {
-            loop.run(history, SystemPrompt.STATIC, SystemPrompt.dynamic(ZonedDateTime.now(clock)))
+            // Usually already done: the prefetch started when the overlay opened. Follow-ups reuse it.
+            remoteTools?.await()
+            val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
+            loop.run(history, SystemPrompt.STATIC, SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable))
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {
@@ -222,14 +241,18 @@ class ConversationController(
         private val output: SpeechOutput,
         private val loop: ToolLoop,
         private val clock: Clock,
+        private val remote: McpToolSource,
     ) {
         fun create(scope: CoroutineScope): ConversationController =
-            ConversationController(input.get(), output, loop, clock, scope)
+            ConversationController(input.get(), output, loop, clock, scope, remote = remote)
     }
 
     companion object {
         /** How long an error stays on screen after it has been spoken, before the overlay closes. */
         const val ERROR_CLOSE_DELAY_MS = 1500L
+
+        /** The first reply waits for the server's tools at most this long after the overlay opens. */
+        const val REMOTE_TOOLS_DEADLINE_MS = 4000L
 
         const val DIDNT_CATCH_THAT = "I didn't catch that."
 

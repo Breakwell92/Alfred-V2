@@ -25,6 +25,7 @@ import co.dbdigital.alfred.AlfredTheme
 import co.dbdigital.alfred.assistant.overlay.OverlayContent
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
+import co.dbdigital.alfred.lists.ListSyncTrigger
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class AlfredSession(
     context: Context,
     private val activityStarter: SessionActivityStarter,
     private val controllerFactory: ConversationController.Factory,
+    private val listSync: ListSyncTrigger,
 ) : VoiceInteractionSession(context), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -122,6 +124,7 @@ class AlfredSession(
     }
 
     private fun endConversation() {
+        if (controller != null) listSync.onConversationEnded()
         controller?.cancel()
         controller = null
         conversationScope?.cancel()

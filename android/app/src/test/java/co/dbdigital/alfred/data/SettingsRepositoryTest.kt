@@ -80,4 +80,45 @@ class SettingsRepositoryTest {
         }
         assertNull(SettingsRepository(dataStore, failing).current().apiKey)
     }
+
+    @Test fun serverSettingsRoundTripTokenEncrypted() = runBlocking {
+        assertNull(repo.current().serverUrl)
+        assertNull(repo.current().serverToken)
+        repo.setServer("https://mac.tail.ts.net", "secret-token")
+        val raw = dataStore.data.first()[stringPreferencesKey("server_token")]
+        assertNotEquals("secret-token", raw)
+        assertEquals("https://mac.tail.ts.net", repo.current().serverUrl)
+        assertEquals("secret-token", repo.current().serverToken)
+        repo.setServer(null, "  ")
+        assertNull(repo.current().serverUrl)
+        assertNull(repo.current().serverToken)
+    }
+
+    @Test fun serverTokenDecryptFailureYieldsNull() = runBlocking {
+        repo.setServer("https://mac.tail.ts.net", "secret-token")
+        val failing = object : KeyCipher {
+            override fun encrypt(plain: String) = plain
+            override fun decrypt(cipher: String): String = throw javax.crypto.AEADBadTagException("bad")
+        }
+        val s = SettingsRepository(dataStore, failing).current()
+        assertNull(s.serverToken)
+        assertEquals("https://mac.tail.ts.net", s.serverUrl)
+    }
+
+    @Test fun changingServerUrlResetsSince() = runBlocking {
+        val syncState = co.dbdigital.alfred.lists.SyncStateStore(dataStore)
+        repo.setServer("https://a.tail.ts.net", "t1")
+        syncState.setSince(42)
+
+        repo.setServer("https://a.tail.ts.net", "t2")
+        assertEquals("same URL keeps since", 42L, syncState.since())
+
+        repo.setServer("https://b.tail.ts.net", "t2")
+        assertEquals(0L, syncState.since())
+        assertEquals("https://b.tail.ts.net", repo.current().serverUrl)
+
+        syncState.setSince(7)
+        repo.setServer(null, null)
+        assertEquals("clearing the server resets since", 0L, syncState.since())
+    }
 }

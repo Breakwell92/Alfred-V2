@@ -5,6 +5,10 @@ import androidx.lifecycle.viewModelScope
 import co.dbdigital.alfred.data.AlfredSettings
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.lists.ListsRepository
+import co.dbdigital.alfred.remote.HttpMcpClient
+import co.dbdigital.alfred.remote.McpAuthException
+import co.dbdigital.alfred.remote.normaliseServerUrl
 import co.dbdigital.alfred.speech.AndroidSpeechOutput
 import co.dbdigital.alfred.speech.VoiceOption
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
@@ -15,6 +19,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
+import java.io.IOException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -22,6 +29,8 @@ class SettingsViewModel @Inject constructor(
     private val repo: SettingsRepository,
     private val calendars: CalendarGateway,
     private val speech: AndroidSpeechOutput,
+    private val http: OkHttpClient,
+    private val lists: ListsRepository,
 ) : ViewModel() {
     /** UK voices the TTS engine offers; null until loaded. */
     val voices = MutableStateFlow<List<VoiceOption>?>(null)
@@ -54,4 +63,43 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setDefaultCalendar(id: Long?) = viewModelScope.launch { repo.setDefaultCalendarId(id) }
+
+    /** Result of the last server save or connection test, shown under the server section. */
+    val serverStatus = MutableStateFlow<String?>(null)
+
+    /** Normalises and saves the server URL and token; an invalid URL is not saved and sets [serverStatus]. */
+    fun saveServer(url: String, token: String) = viewModelScope.launch {
+        if (url.isBlank()) {
+            repo.setServer(null, token)
+            serverStatus.value = null
+            return@launch
+        }
+        normaliseServerUrl(url)
+            .onSuccess {
+                repo.setServer(it, token)
+                serverStatus.value = "Saved"
+                // Pull the lists with the new server/token straight away.
+                lists.requestSync()
+            }
+            .onFailure { serverStatus.value = it.message }
+    }
+
+    /** Calls the server's ping tool with the given (unsaved) URL and token. */
+    fun testConnection(url: String, token: String) = viewModelScope.launch {
+        val base = normaliseServerUrl(url).getOrElse { serverStatus.value = it.message; return@launch }
+        if (token.isBlank()) { serverStatus.value = "Enter the server token"; return@launch }
+        serverStatus.value = "Testing…"
+        val client = HttpMcpClient(base, token.trim(), http)
+        serverStatus.value = try {
+            val result = client.callTool("ping", JsonObject(emptyMap()))
+            if (!result.isError && result.content.firstOrNull() == "pong") "Connected"
+            else "Couldn't connect: ${result.content.joinToString(" ").ifBlank { "unexpected reply" }}"
+        } catch (e: McpAuthException) {
+            "Token rejected"
+        } catch (e: IOException) {
+            "Couldn't connect: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            client.close()
+        }
+    }
 }

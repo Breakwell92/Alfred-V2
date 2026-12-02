@@ -2,6 +2,7 @@ package co.dbdigital.alfred.di
 
 import co.dbdigital.alfred.assistant.ActivityStarter
 import co.dbdigital.alfred.assistant.SessionActivityStarter
+import co.dbdigital.alfred.remote.McpToolSource
 import co.dbdigital.alfred.tools.ConfirmationHandler
 import co.dbdigital.alfred.tools.LocalTool
 import co.dbdigital.alfred.tools.LocalToolSource
@@ -54,7 +55,8 @@ object ToolsModule {
     fun clock(): Clock = Clock.systemDefaultZone()
 
     @Provides @Singleton
-    fun toolRegistry(local: LocalToolSource): ToolRegistry = ToolRegistry(listOf(local))
+    fun toolRegistry(local: LocalToolSource, remote: McpToolSource): ToolRegistry =
+        ToolRegistry(listOf(local, remote))
 
     @Provides @Singleton
     fun confirmationHandler(): ConfirmationHandler = ConfirmationHandler { _, _ -> true }

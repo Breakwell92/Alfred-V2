@@ -10,6 +10,10 @@ import co.dbdigital.alfred.llm.Message
 import co.dbdigital.alfred.llm.Part
 import co.dbdigital.alfred.llm.Role
 import co.dbdigital.alfred.llm.StopReason
+import co.dbdigital.alfred.remote.FakeMcpClient
+import co.dbdigital.alfred.remote.McpToolSource
+import co.dbdigital.alfred.remote.settingsWithServer
+import co.dbdigital.alfred.remote.tool
 import co.dbdigital.alfred.speech.SpeechErrorKind
 import co.dbdigital.alfred.speech.SpeechEvent
 import co.dbdigital.alfred.speech.SpeechInput
@@ -18,6 +22,7 @@ import co.dbdigital.alfred.tools.ToolLoop
 import co.dbdigital.alfred.tools.ToolRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -26,8 +31,10 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -325,5 +332,89 @@ class ConversationControllerTest {
         settle()
         assertEquals(OverlayState.Done, c.ui.value.state)
         assertEquals(1, closes())
+    }
+
+    private fun TestScope.remoteController(
+        input: SpeechInput,
+        provider: LlmProvider,
+        remote: McpToolSource,
+    ) = ConversationController(
+        input = input,
+        output = FakeSpeechOutput(),
+        loop = ToolLoop(provider, ToolRegistry(listOf(remote)), { _, _ -> true }),
+        clock = clock,
+        scope = backgroundScope,
+        remote = remote,
+    )
+
+    @Test
+    fun controllerPassesUnavailableWhenServerDown() = runTest {
+        val remote = McpToolSource(
+            { _, _ -> FakeMcpClient(list = { throw IOException("connect refused") }) },
+            settingsWithServer(),
+            backgroundScope,
+        )
+        val provider = FakeLlmProvider(text("I can't reach your lists."))
+        val c = remoteController(FakeSpeechInput(listOf(SpeechEvent.Final("what's on my list"))), provider, remote)
+
+        c.start()
+        runCurrent()
+        assertEquals(1, provider.received.size)
+        val dynamic = provider.received[0].dynamicSystem
+        assertTrue(dynamic, dynamic.contains("can't be reached"))
+        assertEquals(emptyList<String>(), provider.received[0].tools.map { it.name })
+    }
+
+    @Test
+    fun controllerOffersServerToolsWhenUp() = runTest {
+        var built = 0
+        var listed = 0
+        val remote = McpToolSource(
+            { _, _ -> built++; FakeMcpClient(list = { listed++; listOf(tool("ping")) }) },
+            settingsWithServer(),
+            backgroundScope,
+        )
+        val provider = FakeLlmProvider(text("a1"), text("a2"))
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("q1")), listOf(SpeechEvent.Final("q2")))
+        val c = remoteController(input, provider, remote)
+
+        c.start()
+        runCurrent()
+        assertEquals(2, provider.received.size)
+        provider.received.forEach {
+            assertEquals(listOf("ping"), it.tools.map { t -> t.name })
+            assertFalse(it.dynamicSystem, it.dynamicSystem.contains("can't be reached"))
+        }
+        // Follow-ups in the same conversation reuse the prefetched list.
+        assertEquals(1, built)
+        assertEquals(1, listed)
+    }
+
+    @Test
+    fun controllerWaitsForToolsAtMostFourSecondsAfterStart() = runTest {
+        val remote = McpToolSource(
+            { _, _ -> FakeMcpClient(list = { awaitCancellation() }) },
+            settingsWithServer(),
+            backgroundScope,
+        )
+        val provider = FakeLlmProvider(text("Sorry."))
+        // Dan takes three seconds to finish speaking, so only one more second of waiting is allowed.
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> = flow {
+                delay(3_000)
+                emit(SpeechEvent.Final("what's on my list"))
+            }
+            override fun stop() = Unit
+        }
+        val c = remoteController(input, provider, remote)
+
+        c.start()
+        advanceTimeBy(3_999)
+        runCurrent()
+        assertEquals(0, provider.received.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, provider.received.size)
+        assertTrue(provider.received[0].dynamicSystem.contains("can't be reached"))
     }
 }

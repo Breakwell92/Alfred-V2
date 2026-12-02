@@ -13,3 +13,6 @@ captures/
 .claude/worktrees/
 *.jks
 *.keystore
+server/target/
+server/.env
+server/data/
