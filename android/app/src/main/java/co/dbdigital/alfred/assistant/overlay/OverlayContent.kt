@@ -2,7 +2,6 @@ package co.dbdigital.alfred.assistant.overlay
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,7 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.dbdigital.alfred.llm.Role
 import kotlinx.coroutines.flow.StateFlow
 
-private val SwipeDismissThreshold = 80.dp
+private val SwipeDismissDistance = 120.dp
+private val SwipeDismissVelocity = 1000.dp // per second
 
 /**
  * Bottom card on a translucent scrim. Rendering is driven only by [ui]; a tap on the scrim
@@ -41,7 +45,14 @@ private val SwipeDismissThreshold = 80.dp
 @Composable
 fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: () -> Unit) {
     val current by ui.collectAsStateWithLifecycle()
-    val thresholdPx = with(LocalDensity.current) { SwipeDismissThreshold.toPx() }
+    val density = LocalDensity.current
+    val dismissConnection = remember(onDismiss, density) {
+        SwipeDownToDismiss(
+            distancePx = with(density) { SwipeDismissDistance.toPx() },
+            velocityPx = with(density) { SwipeDismissVelocity.toPx() },
+            onDismiss = onDismiss,
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -60,17 +71,7 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
                 .padding(8.dp)
                 .navigationBarsPadding()
                 .heightIn(max = 480.dp)
-                .pointerInput(onDismiss) {
-                    var dragged = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { dragged = 0f },
-                        onDragEnd = { if (dragged > thresholdPx) onDismiss() },
-                        onDragCancel = { dragged = 0f },
-                    ) { change, dragAmount ->
-                        change.consume()
-                        dragged += dragAmount
-                    }
-                }
+                .nestedScroll(dismissConnection)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -82,8 +83,8 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 stateLine(current.state)?.let {
@@ -99,6 +100,41 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Treats downward drag the card's scroll content leaves unconsumed (i.e. the transcript is at
+ * its top, or doesn't scroll) as a pull-to-dismiss. Dismisses when the drag ends past
+ * [distancePx], or on a downward fling faster than [velocityPx] after some pull.
+ */
+private class SwipeDownToDismiss(
+    private val distancePx: Float,
+    private val velocityPx: Float,
+    private val onDismiss: () -> Unit,
+) : NestedScrollConnection {
+    private var pulled = 0f
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        return if (available.y > 0f) {
+            pulled += available.y
+            Offset(0f, available.y)
+        } else {
+            if (consumed.y < 0f || available.y < 0f) pulled = 0f
+            Offset.Zero
+        }
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        val dismiss = pulled > distancePx || (pulled > 0f && available.y > velocityPx)
+        pulled = 0f
+        return if (dismiss) {
+            onDismiss()
+            available
+        } else {
+            Velocity.Zero
         }
     }
 }

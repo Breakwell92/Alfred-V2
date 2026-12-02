@@ -47,4 +47,11 @@ class SessionActivityStarterTest {
         assertTrue(holder.start(intent))
         assertEquals(1, newCalls)
     }
+
+    @Test
+    fun returnsFalseWhenStarterThrows() {
+        val holder = SessionActivityStarter()
+        holder.set { throw IllegalStateException("session not showing") }
+        assertFalse(holder.start(intent))
+    }
 }

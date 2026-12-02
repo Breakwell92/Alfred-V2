@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.assistant
 
 import android.content.Intent
+import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,7 +34,16 @@ class SessionActivityStarter @Inject constructor() : ActivityStarter {
 
     override fun start(intent: Intent): Boolean {
         val s = starter ?: return false
-        s(intent)
-        return true
+        return try {
+            s(intent)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "startAssistantActivity failed", e)
+            false
+        }
+    }
+
+    private companion object {
+        const val TAG = "Alfred/Assistant"
     }
 }
