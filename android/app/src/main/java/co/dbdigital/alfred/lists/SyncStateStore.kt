@@ -15,7 +15,11 @@ class SyncStateStore(private val dataStore: DataStore<Preferences>) {
     }
 
     companion object {
-        /** Also cleared by [co.dbdigital.alfred.data.SettingsRepository.setServer] when the URL changes. */
-        val SINCE = longPreferencesKey("lists_since")
+        /**
+         * Also cleared by [co.dbdigital.alfred.data.SettingsRepository.setServer] when the URL
+         * changes. M2 used `lists_since`; an M2 app ignored people and facts in responses and may
+         * have moved past them, so M3 starts again from 0 under a new key (one full re-pull).
+         */
+        val SINCE = longPreferencesKey("sync_since")
     }
 }

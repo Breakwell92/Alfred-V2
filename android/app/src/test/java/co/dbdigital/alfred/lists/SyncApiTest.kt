@@ -52,7 +52,7 @@ class SyncApiTest {
             position = 4.0, rev = 0, createdAt = 1, updatedAt = 2, deletedAt = null,
         )
 
-        val r = api.push(base, "tok", since = 5, items = listOf(pushed))
+        val r = api.push(base, "tok", PushBatch(since = 5, items = listOf(pushed)))
 
         assertEquals(7L, r.rev)
         assertEquals(SyncList("L1", "Shopping", 3, 100, 200, null), r.lists.single())
@@ -77,10 +77,75 @@ class SyncApiTest {
         assertTrue("deleted_at" in item)
     }
 
+    @Test fun syncApiParsesNewEntities() = runBlocking {
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json").setBody(
+                """
+                {"rev":12,"lists":[],"items":[],
+                 "people":[
+                   {"id":"P1","name":"Kate","nicknames":["Katie"],"relationship":"sister",
+                    "birthday_month":3,"birthday_day":14,"birthday_year":1990,"notes":null,
+                    "rev":10,"created_at":100,"updated_at":200,"deleted_at":null,"merged_into":null},
+                   {"id":"P0","name":"kate","nicknames":[],"relationship":null,"birthday_month":null,
+                    "birthday_day":null,"birthday_year":null,"notes":null,"rev":11,"created_at":1,
+                    "updated_at":2,"deleted_at":300,"merged_into":"P1"}
+                 ],
+                 "gift_ideas":[{"id":"G1","person_id":"P1","idea":"scarf","notes":"blue","bought":true,
+                    "rev":11,"created_at":110,"updated_at":210,"deleted_at":null}],
+                 "facts":[{"id":"F1","key":"car_reg","value":"AB12 CDE","person_id":null,"source":"extracted",
+                    "pinned":true,"rev":12,"created_at":120,"updated_at":220,"deleted_at":null,"merged_into":null}]}
+                """.trimIndent(),
+            ),
+        )
+        val batch = PushBatch(
+            since = 9,
+            people = listOf(SyncPerson(id = "P9", name = "Tom", birthdayMonth = 1, birthdayDay = 2)),
+            giftIdeas = listOf(SyncGiftIdea(id = "G9", personId = "P9", idea = "book")),
+            facts = listOf(SyncFact(id = "F9", key = "wifi", value = "hunter2", source = "said", deletedAt = 5)),
+        )
+
+        val r = api.push(base, "tok", batch)
+
+        assertEquals(12L, r.rev)
+        assertEquals(
+            SyncPerson("P1", "Kate", listOf("Katie"), "sister", 3, 14, 1990, null, 10, 100, 200, null, null),
+            r.people[0],
+        )
+        assertEquals("P1", r.people[1].mergedInto)
+        assertEquals(300L, r.people[1].deletedAt)
+        assertEquals(SyncGiftIdea("G1", "P1", "scarf", "blue", true, 11, 110, 210, null), r.giftIdeas.single())
+        assertEquals(SyncFact("F1", "car_reg", "AB12 CDE", null, "extracted", true, 12, 120, 220, null, null), r.facts.single())
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(9L, body["since"]!!.jsonPrimitive.long)
+        assertTrue(body["items"]!!.jsonArray.isEmpty())
+        val person = body["people"]!!.jsonArray.single().jsonObject
+        assertEquals("Tom", person["name"]!!.jsonPrimitive.content)
+        assertEquals(1L, person["birthday_month"]!!.jsonPrimitive.long)
+        assertEquals(2L, person["birthday_day"]!!.jsonPrimitive.long)
+        assertTrue(person["nicknames"]!!.jsonArray.isEmpty())
+        val gift = body["gift_ideas"]!!.jsonArray.single().jsonObject
+        assertEquals("P9", gift["person_id"]!!.jsonPrimitive.content)
+        assertEquals(false, gift["bought"]!!.jsonPrimitive.boolean)
+        val fact = body["facts"]!!.jsonArray.single().jsonObject
+        assertEquals("wifi", fact["key"]!!.jsonPrimitive.content)
+        assertEquals("said", fact["source"]!!.jsonPrimitive.content)
+        assertEquals(5L, fact["deleted_at"]!!.jsonPrimitive.long)
+        assertTrue("person_id" in fact)
+    }
+
+    @Test fun responseWithoutNewCollectionsParses() = runBlocking {
+        server.enqueue(MockResponse().setBody(responseBody))
+
+        val r = api.push(base, "tok", PushBatch(0))
+
+        assertTrue(r.people.isEmpty() && r.giftIdeas.isEmpty() && r.facts.isEmpty())
+    }
+
     @Test fun unauthorisedThrowsAuthException() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401))
         try {
-            api.push(base, "bad", 0, emptyList())
+            api.push(base, "bad", PushBatch(0))
             fail("expected SyncAuthException")
         } catch (e: SyncAuthException) {
             // expected
@@ -90,7 +155,7 @@ class SyncApiTest {
     @Test fun badRequestThrowsRejected() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(400).setBody("item text must not be blank"))
         try {
-            api.push(base, "tok", 0, emptyList())
+            api.push(base, "tok", PushBatch(0))
             fail("expected SyncRejectedException")
         } catch (e: SyncRejectedException) {
             assertTrue(e.message!!.contains("blank"))
@@ -102,7 +167,7 @@ class SyncApiTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         repeat(2) {
             try {
-                api.push(base, "tok", 0, emptyList())
+                api.push(base, "tok", PushBatch(0))
                 fail("expected IOException")
             } catch (e: IOException) {
                 // expected

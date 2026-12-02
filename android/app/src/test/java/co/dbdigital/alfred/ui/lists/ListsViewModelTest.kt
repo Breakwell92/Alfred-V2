@@ -13,6 +13,7 @@ import co.dbdigital.alfred.lists.FakeSyncApi
 import co.dbdigital.alfred.lists.ListsDatabase
 import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.lists.SyncAuthException
+import co.dbdigital.alfred.lists.SyncEngine
 import co.dbdigital.alfred.lists.SyncItem
 import co.dbdigital.alfred.lists.SyncList
 import co.dbdigital.alfred.lists.SyncResponse
@@ -64,7 +65,7 @@ class ListsViewModelTest {
             .build()
         dataStore = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.newFolder(), "settings.preferences_pb") }
         settings = SettingsRepository(dataStore, FakeKeyCipher())
-        repo = ListsRepository(db.listsDao(), api, settings, SyncStateStore(dataStore), SyncScheduler { })
+        repo = ListsRepository(db.listsDao(), SyncEngine(db.syncDao(), api, settings, SyncStateStore(dataStore), SyncScheduler { }))
     }
 
     @After fun tearDown() {

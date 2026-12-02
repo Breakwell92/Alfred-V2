@@ -1,0 +1,233 @@
+package co.dbdigital.alfred.lists
+
+import android.util.Log
+import co.dbdigital.alfred.data.SettingsRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+
+enum class SyncResult { Ok, Offline, NotConfigured, AuthFailed }
+
+/** Schedules a background sync (WorkManager in the app). */
+fun interface SyncScheduler {
+    fun enqueue()
+}
+
+/**
+ * The one sync for every cached entity (lists, items, people, gift ideas, facts). Each push
+ * carries the dirty rows of every table and pulls everything changed since the last `rev`
+ * the phone applied; [SyncDao.applySyncResult] merges the response. Repositories write dirty
+ * rows and call [requestSync].
+ */
+class SyncEngine(
+    private val dao: SyncDao,
+    private val api: SyncApi,
+    private val settings: SettingsRepository,
+    private val syncState: SyncStateStore,
+    private val scheduler: SyncScheduler,
+) {
+    private val syncLock = Mutex()
+    private val _lastSyncFailed = MutableStateFlow(false)
+
+    /** True when the most recent sync attempt failed (offline, rejected or unauthorised). */
+    val lastSyncFailed: StateFlow<Boolean> = _lastSyncFailed.asStateFlow()
+
+    private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
+
+    /** The outcome of the most recent sync attempt; null before the first one. */
+    val lastSyncResult: StateFlow<SyncResult?> = _lastSyncResult.asStateFlow()
+
+    /** Enqueues a background sync, unless no server is configured. */
+    suspend fun requestSync() {
+        if (serverConfig() != null) scheduler.enqueue()
+    }
+
+    /** Pushes dirty rows and pulls changes; one sync runs at a time. */
+    suspend fun sync(): SyncResult = syncLock.withLock {
+        val (url, token) = serverConfig() ?: run {
+            _lastSyncFailed.value = false
+            _lastSyncResult.value = SyncResult.NotConfigured
+            return@withLock SyncResult.NotConfigured
+        }
+        val result = try {
+            // Rows edited while a push was in flight stay dirty; push them again straight
+            // away (bounded) rather than waiting for the follow-up job.
+            var round = 0
+            do {
+                pushOnce(url, token)
+                round++
+            } while (round < MAX_ROUNDS && dao.hasDirtyRows())
+            SyncResult.Ok
+        } catch (e: SyncAuthException) {
+            Log.w(TAG, "Sync unauthorised: check the server token")
+            SyncResult.AuthFailed
+        } catch (e: SyncRejectedException) {
+            Log.e(TAG, "Server rejected the push; rows stay dirty: ${e.message}")
+            SyncResult.Offline
+        } catch (e: IOException) {
+            Log.i(TAG, "Sync failed (${e.javaClass.simpleName}): ${e.message}")
+            SyncResult.Offline
+        }
+        _lastSyncFailed.value = result != SyncResult.Ok
+        _lastSyncResult.value = result
+        result
+    }
+
+    private suspend fun pushOnce(url: String, token: String) {
+        val since = syncState.since()
+        val dirty = dao.dirtyRows()
+        val batch = PushBatch(
+            since = since,
+            items = dirty.items.map { it.toWire() },
+            people = dirty.people.map { it.toWire() },
+            giftIdeas = dirty.giftIdeas.map { it.toWire() },
+            facts = dirty.facts.map { it.toWire() },
+        )
+        val response = api.push(url, token, batch)
+        // A 2xx confirms every pushed row: applied, unchanged, merged or deliberately ignored.
+        dao.applySyncResult(
+            pushed = dirty,
+            incoming = IncomingRows(
+                lists = response.lists.map { it.toEntity() },
+                items = response.items.map { it.toEntity() },
+                people = response.people.map { it.toEntity() },
+                giftIdeas = response.giftIdeas.map { it.toEntity() },
+                facts = response.facts.map { it.toEntity() },
+            ),
+        )
+        syncState.setSince(response.rev)
+    }
+
+    private suspend fun serverConfig(): Pair<String, String>? {
+        val s = settings.current()
+        val url = s.serverUrl?.takeIf { it.isNotBlank() } ?: return null
+        val token = s.serverToken?.takeIf { it.isNotBlank() } ?: return null
+        return url to token
+    }
+
+    private companion object {
+        const val TAG = "Alfred/Sync"
+        const val MAX_ROUNDS = 3
+    }
+}
+
+internal fun ItemEntity.toWire() = SyncItem(
+    id = id,
+    listId = listId,
+    text = text,
+    done = done,
+    dueDate = dueDate,
+    notes = notes,
+    position = position,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+internal fun SyncItem.toEntity() = ItemEntity(
+    id = id,
+    listId = listId,
+    text = text,
+    done = done,
+    dueDate = dueDate,
+    notes = notes,
+    position = position,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    dirty = false,
+)
+
+internal fun SyncList.toEntity() = ListEntity(id, name, rev, createdAt, updatedAt, deletedAt)
+
+internal fun PersonEntity.toWire() = SyncPerson(
+    id = id,
+    name = name,
+    nicknames = nicknames,
+    relationship = relationship,
+    birthdayMonth = birthdayMonth,
+    birthdayDay = birthdayDay,
+    birthdayYear = birthdayYear,
+    notes = notes,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    mergedInto = mergedInto,
+)
+
+internal fun SyncPerson.toEntity() = PersonEntity(
+    id = id,
+    name = name,
+    nicknames = nicknames,
+    relationship = relationship,
+    birthdayMonth = birthdayMonth,
+    birthdayDay = birthdayDay,
+    birthdayYear = birthdayYear,
+    notes = notes,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    mergedInto = mergedInto,
+    dirty = false,
+)
+
+internal fun GiftIdeaEntity.toWire() = SyncGiftIdea(
+    id = id,
+    personId = personId,
+    idea = idea,
+    notes = notes,
+    bought = bought,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+internal fun SyncGiftIdea.toEntity() = GiftIdeaEntity(
+    id = id,
+    personId = personId,
+    idea = idea,
+    notes = notes,
+    bought = bought,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    dirty = false,
+)
+
+internal fun FactEntity.toWire() = SyncFact(
+    id = id,
+    key = key,
+    value = value,
+    personId = personId,
+    source = source,
+    pinned = pinned,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    mergedInto = mergedInto,
+)
+
+internal fun SyncFact.toEntity() = FactEntity(
+    id = id,
+    key = key,
+    value = value,
+    personId = personId,
+    source = source,
+    pinned = pinned,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    mergedInto = mergedInto,
+    dirty = false,
+)
