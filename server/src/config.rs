@@ -37,15 +37,23 @@ impl Config {
         token: Option<&str>,
         database: Option<&str>,
     ) -> anyhow::Result<Config> {
-        let bind = bind
+        let bind: SocketAddr = bind
             .unwrap_or("127.0.0.1:8787")
             .parse()
             .context("ALFRED_BIND is not a valid socket address")?;
+        if !bind.ip().is_loopback() {
+            bail!("ALFRED_BIND must be a loopback address; Tailscale serve is the front door");
+        }
         let Some(token) = token else {
             bail!("ALFRED_TOKEN is not set");
         };
         if token.chars().count() < MIN_TOKEN_LEN {
             bail!("ALFRED_TOKEN must be at least {MIN_TOKEN_LEN} characters");
+        }
+        if token.starts_with("replace-me") {
+            bail!(
+                "ALFRED_TOKEN is still the placeholder; generate one with `openssl rand -hex 32`"
+            );
         }
         Ok(Config {
             bind,

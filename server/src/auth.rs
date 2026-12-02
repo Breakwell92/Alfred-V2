@@ -16,9 +16,10 @@ fn bearer(headers: &HeaderMap) -> Option<&[u8]> {
 
 /// Rejects any request without the correct bearer token: 401, empty body.
 pub async fn require_token(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let ok = bearer(req.headers())
-        .map(|got| got.ct_eq(state.token.as_bytes()).into())
-        .unwrap_or(false);
+    let ok = !state.token.is_empty()
+        && bearer(req.headers())
+            .map(|got| got.ct_eq(state.token.as_bytes()).into())
+            .unwrap_or(false);
     if ok {
         next.run(req).await
     } else {

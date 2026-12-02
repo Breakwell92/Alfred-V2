@@ -92,3 +92,41 @@ fn config_rejects_short_token() {
     assert!(Config::from_parts(None, None, None).is_err());
     assert!(Config::from_parts(None, Some(TOKEN), None).is_ok());
 }
+
+#[test]
+fn config_rejects_placeholder_token() {
+    assert!(
+        Config::from_parts(
+            None,
+            Some("replace-me-with-a-long-random-secret-0000"),
+            None
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn config_rejects_non_loopback_bind() {
+    assert!(Config::from_parts(Some("0.0.0.0:8787"), Some(TOKEN), None).is_err());
+    assert!(Config::from_parts(Some("192.168.1.5:8787"), Some(TOKEN), None).is_err());
+    assert!(Config::from_parts(Some("127.0.0.1:8787"), Some(TOKEN), None).is_ok());
+    assert!(Config::from_parts(Some("[::1]:8787"), Some(TOKEN), None).is_ok());
+}
+
+#[tokio::test]
+async fn empty_configured_token_rejects_everything() {
+    let app = app(AppState {
+        pool: open_memory_db().await.unwrap(),
+        token: Arc::from(""),
+    });
+    let res = app
+        .oneshot(
+            Request::get("/api/sync?since=0")
+                .header("authorization", "Bearer ")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}

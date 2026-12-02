@@ -6,7 +6,8 @@ Private Rust server holding Dan's lists. Serves MCP and REST to the phone. Liste
 
 ```sh
 cd server
-cp .env.example .env     # then edit ALFRED_TOKEN
+cp .env.example .env     # then set ALFRED_TOKEN
+chmod 600 .env
 cargo run --release
 ```
 
