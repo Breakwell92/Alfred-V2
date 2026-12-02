@@ -522,7 +522,8 @@ async fn later_edit_of_merged_fact_applies_to_canonical() {
     let v = push(&state, json!({"since": since, "facts": [e]})).await;
     let canon = find(&v, "facts", &old.id);
     assert_eq!(canon["value"], "CD56 EFG");
-    assert_eq!(canon["pinned"], true);
+    // A redirected edit keeps the canonical's pin whatever the phone pushes.
+    assert_eq!(canon["pinned"], false);
     assert_eq!(arr(&v, "facts").len(), 1);
     assert_eq!(
         history(&pool, "car_reg").await,
@@ -531,6 +532,48 @@ async fn later_edit_of_merged_fact_applies_to_canonical() {
     let live = facts::live_facts(&pool).await.unwrap();
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].id, old.id);
+}
+
+#[tokio::test]
+async fn redirected_fact_edit_keeps_canonical_link_and_pin() {
+    let (pool, state) = setup().await;
+    let kate = add(&pool, "Kate").await;
+    let old = put_fact(&pool, "kate_shoe_size", "5").await;
+    let v = push(
+        &state,
+        json!({"since": old.rev, "facts": [fact(F1, "kate_shoe_size", "6")]}),
+    )
+    .await;
+    assert_eq!(find(&v, "facts", F1)["merged_into"], old.id.as_str());
+    // Link the canonical fact to Kate and pin it after the merge.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    facts::upsert_fact(
+        &mut tx,
+        "kate_shoe_size",
+        "6",
+        Some(&kate.id),
+        "said",
+        Some(true),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let since = get(&state, 0).await["rev"].as_i64().unwrap();
+    // The phone still holds the merged id, unlinked and unpinned, and edits its value.
+    let v = push(
+        &state,
+        json!({"since": since, "facts": [fact(F1, "kate_shoe_size", "7")]}),
+    )
+    .await;
+    let canon = find(&v, "facts", &old.id);
+    assert_eq!(canon["value"], "7");
+    assert_eq!(canon["person_id"], kate.id.as_str());
+    assert_eq!(canon["pinned"], true);
+    assert_eq!(history(&pool, "kate_shoe_size").await, vec!["6", "5"]);
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].person_id.as_deref(), Some(kate.id.as_str()));
+    assert!(live[0].pinned);
 }
 
 #[tokio::test]

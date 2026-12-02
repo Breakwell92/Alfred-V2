@@ -388,7 +388,8 @@ async fn bump_fact(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 /// writes history. A person id that is unknown or tombstoned (after following a merge
 /// redirect) is stored as null. A new fact whose key matches a live fact updates that fact
 /// and its own id is stored as a tombstone with `merged_into` set; a later edit of that id
-/// applies to the surviving fact. An edit that renames the key onto another live fact is
+/// applies to the surviving fact (value, source and a non-null person; the survivor's pin
+/// and a null person are kept). An edit that renames the key onto another live fact is
 /// ignored and the server row is re-sent.
 pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied> {
     let key = normalise_key(&pushed.key);
@@ -403,6 +404,7 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
     let mut existing = fetch_fact(tx, &pushed.id).await?;
     // An edit or delete of a fact id that was merged into another fact applies to that
     // fact (one hop). Once the survivor is tombstoned, the merged id is plain ignored.
+    let mut redirected = false;
     if let Some(target) = existing
         .as_ref()
         .filter(|f| f.deleted_at.is_some())
@@ -411,6 +413,7 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
         && canon.deleted_at.is_none()
     {
         existing = Some(canon);
+        redirected = true;
     }
 
     if let Some(cur) = existing {
@@ -450,7 +453,9 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
             touched = true;
         }
         // upsert_fact keeps the current person on None, so clearing the link is done here.
-        if person_id.is_none() && cur.person_id.is_some() {
+        // A redirected edit (from a merged id) keeps the canonical's link and pin instead:
+        // the phone's copy of the merged row never saw them.
+        if !redirected && person_id.is_none() && cur.person_id.is_some() {
             sqlx::query("UPDATE facts SET person_id = NULL WHERE id = ?")
                 .bind(&cur.id)
                 .execute(&mut **tx)
@@ -463,7 +468,7 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
             &pushed.value,
             person_id.as_deref(),
             &pushed.source,
-            Some(pushed.pinned),
+            (!redirected).then_some(pushed.pinned),
         )
         .await?;
         return Ok(match outcome {
