@@ -1,5 +1,6 @@
 pub mod api;
 pub mod auth;
+pub mod birthdays;
 pub mod config;
 pub mod db;
 pub mod facts;
@@ -27,10 +28,17 @@ pub struct AppState {
     pub tz: chrono_tz::Tz,
 }
 
+/// Source of "now" in epoch ms for the MCP tools; tests pin it.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
 pub fn app(state: AppState) -> Router {
+    app_with_clock(state, Arc::new(store::now_ms))
+}
+
+pub fn app_with_clock(state: AppState, clock: Clock) -> Router {
     let protected = Router::new()
         .route("/api/sync", get(api::get_sync).post(api::post_sync))
-        .nest_service("/mcp", mcp::service(state.pool.clone()))
+        .nest_service("/mcp", mcp::service(state.pool.clone(), state.tz, clock))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,

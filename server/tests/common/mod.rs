@@ -2,12 +2,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use alfred_server::{AppState, app, open_memory_db};
+use alfred_server::{AppState, app, app_with_clock, open_memory_db};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 pub const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -15,6 +16,8 @@ pub const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 /// A test MCP client: one router (so sessions persist across requests) plus the session id.
 pub struct Client {
     router: Router,
+    /// The same database the server uses, for arranging and checking state.
+    pub pool: SqlitePool,
     session: Option<String>,
     next_id: i64,
 }
@@ -71,13 +74,28 @@ async fn read_reply(res: axum::response::Response, id: i64) -> Value {
 
 impl Client {
     pub async fn connect() -> Self {
-        let router = app(AppState {
-            pool: open_memory_db().await.unwrap(),
+        Self::connect_with_clock(None).await
+    }
+
+    /// A client whose server believes it is `now_ms` (epoch ms) for ever.
+    pub async fn connect_at(now_ms: i64) -> Self {
+        Self::connect_with_clock(Some(Arc::new(move || now_ms))).await
+    }
+
+    async fn connect_with_clock(clock: Option<alfred_server::Clock>) -> Self {
+        let pool = open_memory_db().await.unwrap();
+        let state = AppState {
+            pool: pool.clone(),
             token: Arc::from(TOKEN),
             tz: chrono_tz::Europe::London,
-        });
+        };
+        let router = match clock {
+            Some(clock) => app_with_clock(state, clock),
+            None => app(state),
+        };
         let mut client = Client {
             router,
+            pool,
             session: None,
             next_id: 1,
         };

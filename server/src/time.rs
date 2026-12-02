@@ -2,7 +2,9 @@
 //! Local times are naive ISO strings; the UTC instant is always derived from them.
 
 use anyhow::{Result, anyhow};
-use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDateTime, TimeZone, Timelike};
+use chrono::{
+    DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike,
+};
 use chrono_tz::Tz;
 
 /// Parses `YYYY-MM-DDTHH:MM` (seconds optional and ignored) in `tz`. Returns the naive time
@@ -39,7 +41,8 @@ fn at_zone(ms: i64, tz: Tz) -> DateTime<Tz> {
         .with_timezone(&tz)
 }
 
-fn spoken_time(h: u32, m: u32) -> String {
+/// "4pm", "9:30am".
+pub fn spoken_time(h: u32, m: u32) -> String {
     let (h12, suffix) = match h {
         0 => (12, "am"),
         1..=11 => (h, "am"),
@@ -53,7 +56,12 @@ fn spoken_time(h: u32, m: u32) -> String {
     }
 }
 
-/// "today at 4pm", "tomorrow at 9:30am", "Saturday 14 March at 9am". The year is added
+/// The calendar date in `tz` at the instant `ms`.
+pub fn local_date(ms: i64, tz: Tz) -> NaiveDate {
+    at_zone(ms, tz).date_naive()
+}
+
+/// "today at 4pm", "yesterday at 4pm", "tomorrow at 9:30am", "Saturday 14 March at 9am". The year is added
 /// only when it differs from the year of `now_ms`.
 pub fn spoken_when(at_ms: i64, now_ms: i64, tz: Tz) -> String {
     let at = at_zone(at_ms, tz);
@@ -61,6 +69,7 @@ pub fn spoken_when(at_ms: i64, now_ms: i64, tz: Tz) -> String {
     let time = spoken_time(at.hour(), at.minute());
     let days = (at.date_naive() - now.date_naive()).num_days();
     match days {
+        -1 => format!("yesterday at {time}"),
         0 => format!("today at {time}"),
         1 => format!("tomorrow at {time}"),
         _ => {
@@ -130,6 +139,10 @@ mod tests {
         assert_eq!(
             spoken_when(at("2027-03-13T09:00"), now, London),
             "Saturday 13 March 2027 at 9am"
+        );
+        assert_eq!(
+            spoken_when(at("2026-12-01T16:00"), now, London),
+            "yesterday at 4pm"
         );
         assert_eq!(
             spoken_when(at("2026-12-02T00:00"), now, London),

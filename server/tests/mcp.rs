@@ -169,6 +169,8 @@ async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
             "add_gift_idea",
             "add_item",
             "add_person",
+            "add_reminder",
+            "cancel_reminder",
             "complete_item",
             "create_list",
             "find_person",
@@ -178,11 +180,14 @@ async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
             "list_items",
             "list_lists",
             "list_people",
+            "list_reminders",
             "mark_gift_bought",
             "ping",
             "recall_fact",
             "remember_fact",
             "remove_item",
+            "snooze_reminder",
+            "upcoming_birthdays",
             "update_person"
         ]
     );
