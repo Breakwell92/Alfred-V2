@@ -26,7 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import co.dbdigital.alfred.ui.home.HomeScreen
 import co.dbdigital.alfred.ui.lists.ListDetailScreen
-import co.dbdigital.alfred.ui.people.MemoryPlaceholder
+import co.dbdigital.alfred.ui.memory.MemoryScreen
 import co.dbdigital.alfred.ui.people.PeopleScreen
 import co.dbdigital.alfred.ui.people.PersonDetailScreen
 import co.dbdigital.alfred.ui.settings.SettingsScreen
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
                             composable("people") {
                                 PeopleScreen(onOpenPerson = { id -> nav.navigate("person/${Uri.encode(id)}") })
                             }
-                            composable("memory") { MemoryPlaceholder() }
+                            composable("memory") { MemoryScreen() }
                             composable(
                                 "list/{id}",
                                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
