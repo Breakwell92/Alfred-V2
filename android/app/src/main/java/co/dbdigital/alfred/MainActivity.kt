@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import co.dbdigital.alfred.ui.home.HomeScreen
 import co.dbdigital.alfred.ui.settings.SettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -29,12 +30,7 @@ class MainActivity : ComponentActivity() {
                     val nav = rememberNavController()
                     NavHost(nav, startDestination = "home") {
                         composable("home") {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Alfred")
-                                    Button(onClick = { nav.navigate("settings") }) { Text("Settings") }
-                                }
-                            }
+                            HomeScreen(onOpenSettings = { nav.navigate("settings") })
                         }
                         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
                     }
