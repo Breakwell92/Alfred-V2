@@ -103,6 +103,35 @@ async fn insert_person_tombstone(
     Ok(())
 }
 
+/// `canon` with the pushed person's non-empty fields applied (the name is left alone).
+/// A pushed birthday replaces the whole birthday.
+fn merge_fields(canon: &Person, p: &Person) -> Person {
+    let mut merged = canon.clone();
+    if !p.nicknames.is_empty() {
+        merged.nicknames = p.nicknames.clone();
+    }
+    if p.relationship.is_some() {
+        merged.relationship = p.relationship.clone();
+    }
+    if p.notes.is_some() {
+        merged.notes = p.notes.clone();
+    }
+    if p.birthday_month.is_some() {
+        merged.birthday_month = p.birthday_month;
+        merged.birthday_day = p.birthday_day;
+        merged.birthday_year = p.birthday_year;
+    }
+    merged
+}
+
+async fn fetch_person(tx: &mut Tx<'_>, id: &str) -> Result<Person> {
+    let row = sqlx::query("SELECT * FROM people WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(person_from(&row))
+}
+
 /// Gives a person a new rev without changing its content, so the response carries the
 /// server's version (used when a pushed rename is ignored for a clash).
 async fn touch_person(tx: &mut Tx<'_>, id: &str) -> Result<()> {
@@ -120,8 +149,9 @@ async fn touch_person(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 /// renames onto another live person's name is ignored and the server row is re-sent. A new
 /// person whose name matches a live person is merged into them (non-empty pushed fields
 /// win, the surviving name is kept) and the pushed id is stored as a tombstone with
-/// `merged_into` pointing at the survivor, so later references to it are redirected; a
-/// later delete of the merged id deletes the survivor.
+/// `merged_into` pointing at the survivor, so later references to it are redirected. A
+/// later edit of the merged id merges into the survivor the same way (a changed name is a
+/// rename, subject to the clash rule), and a later delete deletes the survivor.
 pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<Applied> {
     let mut p = pushed.clone();
     p.name = p.name.trim().to_string();
@@ -138,15 +168,40 @@ pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<App
         .map(|r| person_from(&r));
     if let Some(cur) = existing {
         if cur.deleted_at.is_some() {
-            // A delete of a merged id deletes the person it was merged into (one hop).
-            if want_deleted
-                && let Some(target) = cur.merged_into.as_deref()
-                && let Some(live) = resolve_person(tx, target).await?
-            {
+            // A delete or edit of a merged id applies to the person it was merged into
+            // (one hop). An edit merges like a new clashing person; a different name is a
+            // rename, which follows the usual clash rule.
+            let Some(target) = cur.merged_into.as_deref() else {
+                return Ok(Applied::IgnoredTombstoned);
+            };
+            let Some(live) = resolve_person(tx, target).await? else {
+                return Ok(Applied::IgnoredTombstoned);
+            };
+            if want_deleted {
                 delete_person_in(tx, &live).await?;
                 return Ok(Applied::Applied);
             }
-            return Ok(Applied::IgnoredTombstoned);
+            let canon = fetch_person(tx, &live).await?;
+            let mut merged = merge_fields(&canon, &p);
+            let k = person_key(&p.name);
+            if k != person_key(&canon.name) {
+                let clash = live_person_rows(tx)
+                    .await?
+                    .iter()
+                    .any(|o| o.id != canon.id && person_key(&o.name) == k);
+                if clash {
+                    touch_person(tx, &canon.id).await?;
+                    return Ok(Applied::IgnoredClash);
+                }
+                merged.name = p.name.clone();
+            }
+            if same_person(&merged, &canon) {
+                return Ok(Applied::Unchanged);
+            }
+            merged.rev = next_rev(tx).await?;
+            merged.updated_at = now_ms();
+            write_person(tx, &merged).await?;
+            return Ok(Applied::Applied);
         }
         if want_deleted {
             delete_person_in(tx, &cur.id).await?;
@@ -182,21 +237,7 @@ pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<App
         .into_iter()
         .find(|o| person_key(&o.name) == k)
     {
-        let mut merged = canon.clone();
-        if !p.nicknames.is_empty() {
-            merged.nicknames = p.nicknames.clone();
-        }
-        if p.relationship.is_some() {
-            merged.relationship = p.relationship.clone();
-        }
-        if p.notes.is_some() {
-            merged.notes = p.notes.clone();
-        }
-        if p.birthday_month.is_some() {
-            merged.birthday_month = p.birthday_month;
-            merged.birthday_day = p.birthday_day;
-            merged.birthday_year = p.birthday_year;
-        }
+        let mut merged = merge_fields(&canon, &p);
         if !same_person(&merged, &canon) {
             merged.rev = next_rev(tx).await?;
             merged.updated_at = now_ms();

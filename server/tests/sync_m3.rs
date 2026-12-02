@@ -577,3 +577,52 @@ async fn delete_of_merged_person_deletes_canonical() {
     assert!(arr(&v, "people").is_empty());
     assert_eq!(v["rev"], since);
 }
+
+#[tokio::test]
+async fn later_edit_of_merged_person_applies_to_canonical() {
+    let (pool, state) = setup().await;
+    let (kate, since) = merge_kate(&pool, &state).await;
+    add(&pool, "Tom").await;
+    let since = get(&state, since).await["rev"].as_i64().unwrap();
+    // an edit made on the phone before it learned of the merge
+    let mut e = person(P1, "Kate");
+    e["relationship"] = json!("sister");
+    e["birthday_month"] = json!(3);
+    e["birthday_day"] = json!(14);
+    let v = push(&state, json!({"since": since, "people": [e.clone()]})).await;
+    let canon = find(&v, "people", &kate);
+    assert_eq!(canon["relationship"], "sister");
+    assert_eq!(canon["birthday_day"], 14);
+    assert_eq!(canon["name"], "Kate");
+    assert!(find(&get(&state, 0).await, "people", P1)["deleted_at"].is_number());
+    // replay is a no-op
+    let since = v["rev"].as_i64().unwrap();
+    let v = push(&state, json!({"since": since, "people": [e]})).await;
+    assert!(arr(&v, "people").is_empty());
+    assert_eq!(v["rev"], since);
+    // a rename via the merged id applies to the canonical person
+    let v = push(
+        &state,
+        json!({"since": since, "people": [person(P1, "Katherine")]}),
+    )
+    .await;
+    let canon = find(&v, "people", &kate);
+    assert_eq!(canon["name"], "Katherine");
+    assert_eq!(canon["relationship"], "sister");
+    // a rename into a clash with a third person is ignored and re-sends the canonical row
+    let since = v["rev"].as_i64().unwrap();
+    let v = push(
+        &state,
+        json!({"since": since, "people": [person(P1, "TOM")]}),
+    )
+    .await;
+    assert_eq!(arr(&v, "people").len(), 1);
+    assert_eq!(find(&v, "people", &kate)["name"], "Katherine");
+    let names: Vec<String> = people::live_people(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["Katherine", "Tom"]);
+}
