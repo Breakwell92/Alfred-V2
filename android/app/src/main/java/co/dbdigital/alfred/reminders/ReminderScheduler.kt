@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.people.PeopleRepository
@@ -104,6 +105,22 @@ class ReminderScheduler(
     }
 }
 
+/**
+ * Sets an exact alarm when [canExact]; otherwise, or when exact access was revoked since the
+ * check (SecurityException), an inexact one, so one alarm never aborts a whole reschedule.
+ */
+internal fun setExactOrFallBack(canExact: Boolean, exact: () -> Unit, inexact: () -> Unit) {
+    if (canExact) {
+        try {
+            exact()
+            return
+        } catch (e: SecurityException) {
+            Log.w("Alfred/Reminders", "Exact alarms revoked; using an inexact alarm", e)
+        }
+    }
+    inexact()
+}
+
 /** [Alarms] on the system AlarmManager; falls back to an inexact alarm without exact-alarm access. */
 class AndroidAlarms(private val context: Context) : Alarms {
     private val manager = context.getSystemService(AlarmManager::class.java)
@@ -111,11 +128,12 @@ class AndroidAlarms(private val context: Context) : Alarms {
     override fun set(planned: Planned) {
         val pending = pendingIntent(planned.key, create = true) ?: return
         val atMillis = planned.at.toEpochMilli()
-        if (manager.canScheduleExactAlarms()) {
-            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        } else {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        setExactOrFallBack(
+            canExact,
+            exact = { manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) },
+            inexact = { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) },
+        )
     }
 
     override fun cancel(key: String) {
