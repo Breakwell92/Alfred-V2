@@ -2,6 +2,7 @@ pub mod api;
 pub mod auth;
 pub mod config;
 pub mod db;
+pub mod facts;
 pub mod matching;
 pub mod mcp;
 pub mod people;

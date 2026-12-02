@@ -1,6 +1,7 @@
 //! MCP endpoint: an rmcp tool server named `alfred`, served over streamable HTTP.
 //! Every reply is a short spoken sentence; failures are tool results with `isError`.
 
+mod facts;
 mod lists;
 mod people;
 mod system;
@@ -27,7 +28,10 @@ impl Alfred {
     pub fn new(pool: SqlitePool) -> Self {
         Self {
             pool,
-            tool_router: Self::system_router() + Self::lists_router() + Self::people_router(),
+            tool_router: Self::system_router()
+                + Self::lists_router()
+                + Self::people_router()
+                + Self::facts_router(),
         }
     }
 }

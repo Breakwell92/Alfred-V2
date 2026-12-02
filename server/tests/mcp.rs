@@ -171,12 +171,16 @@ async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
             "complete_item",
             "create_list",
             "find_person",
+            "forget_fact",
+            "list_facts",
             "list_gift_ideas",
             "list_items",
             "list_lists",
             "list_people",
             "mark_gift_bought",
             "ping",
+            "recall_fact",
+            "remember_fact",
             "remove_item",
             "update_person"
         ]

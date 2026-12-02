@@ -102,7 +102,7 @@ impl Alfred {
         people::live_people(&self.pool).await.map_err(internal)
     }
 
-    async fn resolve_person(&self, query: &str) -> Result<Person, String> {
+    pub(super) async fn resolve_person(&self, query: &str) -> Result<Person, String> {
         let all = self.all_people().await?;
         if all.is_empty() {
             return Err("You haven't told me about anyone yet.".to_string());
