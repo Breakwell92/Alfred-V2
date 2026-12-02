@@ -1,0 +1,176 @@
+package co.dbdigital.alfred.remote
+
+import android.util.Log
+import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.tools.ToolDefinition
+import co.dbdigital.alfred.tools.ToolResult
+import co.dbdigital.alfred.tools.ToolSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import java.io.IOException
+
+/**
+ * The Alfred server's MCP tools as a [ToolSource]. Each [prefetch] (one per overlay open) builds a
+ * fresh client from the current settings and fetches the tool list in the background, so a
+ * restarted server or changed settings are picked up. [listTools] never blocks: it returns the
+ * last fetched list, or nothing while the server is unavailable or not configured.
+ */
+class McpToolSource(
+    private val clientFactory: (url: String, token: String) -> McpClient,
+    private val settings: SettingsRepository,
+    private val scope: CoroutineScope,
+) : ToolSource {
+    override val id = ID
+
+    private val _status = MutableStateFlow(RemoteStatus.NotConfigured)
+    val status: StateFlow<RemoteStatus> = _status.asStateFlow()
+
+    private val _usedListTool = MutableStateFlow(false)
+
+    /** True once any remote call has been answered; cleared with [resetUsedListTool]. */
+    val usedListTool: StateFlow<Boolean> = _usedListTool.asStateFlow()
+
+    private val lock = Any()
+    private var generation = 0L
+    private var fetch: Deferred<Unit>? = null
+    @Volatile private var client: McpClient? = null
+    @Volatile private var tools: List<ToolDefinition> = emptyList()
+
+    /** Starts a fresh fetch of the server's tools, replacing (and closing) the previous client. */
+    fun prefetch() {
+        val next: Deferred<Unit>
+        val previousFetch: Deferred<Unit>?
+        val previousClient: McpClient?
+        synchronized(lock) {
+            val gen = ++generation
+            next = scope.async(start = CoroutineStart.LAZY) { load(gen) }
+            previousFetch = fetch
+            previousClient = client
+            fetch = next
+            client = null
+            tools = emptyList()
+        }
+        previousFetch?.cancel()
+        previousClient?.let { old -> scope.launch { old.close() } }
+        next.start()
+    }
+
+    /**
+     * Waits up to [deadlineMs] for the current fetch and returns its tools. If the fetch is still
+     * running at the deadline, the server counts as unavailable for now (a late answer still
+     * brings the tools back for later turns).
+     */
+    suspend fun awaitTools(deadlineMs: Long): List<ToolDefinition> {
+        val current = synchronized(lock) { fetch } ?: return listTools()
+        val finished = try {
+            withTimeoutOrNull(deadlineMs) { current.await() } != null
+        } catch (e: CancellationException) {
+            // A newer prefetch replaced this one; only rethrow if we ourselves were cancelled.
+            currentCoroutineContext().ensureActive()
+            return listTools()
+        }
+        if (!finished) {
+            synchronized(lock) {
+                if (fetch === current && !current.isCompleted) _status.value = RemoteStatus.Unavailable
+            }
+            Log.w(TAG, "Server tools not ready after ${deadlineMs}ms")
+        }
+        return listTools()
+    }
+
+    override suspend fun listTools(): List<ToolDefinition> =
+        if (_status.value == RemoteStatus.Ok) tools else emptyList()
+
+    override suspend fun callTool(name: String, args: JsonObject): ToolResult {
+        val c = client ?: return NO_ANSWER
+        return try {
+            withTimeout(CALL_TIMEOUT_MS) { c.callTool(name, args) }.also { _usedListTool.value = true }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive() // an outer timeout, not ours
+            Log.w(TAG, "Server call $name timed out")
+            NO_ANSWER
+        } catch (e: McpAuthException) {
+            Log.w(TAG, "Server rejected the token on $name")
+            _status.value = RemoteStatus.Unavailable
+            TOKEN_REJECTED
+        } catch (e: IOException) {
+            Log.w(TAG, "Server call $name failed: ${e.message}")
+            NO_ANSWER
+        }
+    }
+
+    fun resetUsedListTool() {
+        _usedListTool.value = false
+    }
+
+    /** Fetches tools for generation [gen]; results from a superseded generation are discarded. */
+    private suspend fun load(gen: Long) {
+        var created: McpClient? = null
+        try {
+            val s = settings.current()
+            val url = s.serverUrl
+            val token = s.serverToken
+            if (url.isNullOrBlank() || token.isNullOrBlank()) {
+                publish(gen, RemoteStatus.NotConfigured)
+                return
+            }
+            val c = clientFactory(url, token)
+            created = c
+            val list = withTimeout(CALL_TIMEOUT_MS) { c.listTools() }
+            val kept = synchronized(lock) {
+                if (generation != gen) return@synchronized false
+                client = c
+                tools = list
+                _status.value = RemoteStatus.Ok
+                true
+            }
+            if (kept) {
+                Log.i(TAG, "Server tools: ${list.joinToString { t -> t.name }}")
+                created = null
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Server tool list timed out")
+            publish(gen, RemoteStatus.Unavailable)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: McpAuthException) {
+            Log.w(TAG, "Server rejected the token")
+            publish(gen, RemoteStatus.Unavailable)
+        } catch (e: Exception) {
+            // IOException in practice; anything else (a malformed URL, say) also means no tools.
+            Log.w(TAG, "Server unreachable: ${e.javaClass.simpleName}: ${e.message}")
+            publish(gen, RemoteStatus.Unavailable)
+        } finally {
+            created?.let { c -> withContext(NonCancellable) { c.close() } }
+        }
+    }
+
+    private fun publish(gen: Long, status: RemoteStatus) = synchronized(lock) {
+        if (generation == gen) _status.value = status
+    }
+
+    companion object {
+        const val ID = "server"
+        const val CALL_TIMEOUT_MS = 10_000L
+        val NO_ANSWER = ToolResult(listOf("The Alfred server didn't answer."), isError = true)
+        val TOKEN_REJECTED =
+            ToolResult(listOf("The Alfred server rejected Alfred's token. Check it in Settings."), isError = true)
+        private const val TAG = "Alfred/Remote"
+    }
+}

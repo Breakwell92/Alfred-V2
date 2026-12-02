@@ -19,6 +19,11 @@ object SystemPrompt {
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.UK)
     private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
-    fun dynamic(now: ZonedDateTime): String =
-        "The current date is ${DATE.format(now)}, and the time is ${TIME.format(now)} (time zone ${now.zone.id})."
+    const val REMOTE_UNAVAILABLE = "Your list tools are unavailable right now: the Alfred server can't be reached; " +
+        "check Tailscale is on and the Mac is awake."
+
+    fun dynamic(now: ZonedDateTime, remoteUnavailable: Boolean = false): String {
+        val time = "The current date is ${DATE.format(now)}, and the time is ${TIME.format(now)} (time zone ${now.zone.id})."
+        return if (remoteUnavailable) "$time\n$REMOTE_UNAVAILABLE" else time
+    }
 }

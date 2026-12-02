@@ -4,17 +4,25 @@ import android.util.Log
 import kotlinx.serialization.json.JsonObject
 
 class ToolRegistry(private val sources: List<ToolSource>) {
-    private data class Entry(val definition: ToolDefinition, val source: ToolSource)
+    /** [sourceName] is the tool's name on its source, which differs from the exposed name when renamed. */
+    private data class Entry(val definition: ToolDefinition, val source: ToolSource, val sourceName: String)
 
     private suspend fun entries(): Map<String, Entry> {
         val map = LinkedHashMap<String, Entry>()
         for (source in sources) {
             for (def in source.listTools()) {
-                if (map.containsKey(def.name)) {
-                    Log.w(TAG, "Tool name clash '${def.name}': keeping first source, ignoring '${source.id}'")
-                } else {
-                    map[def.name] = Entry(def, source)
+                val name = when {
+                    !map.containsKey(def.name) -> def.name
+                    // The server's tools give way to local ones but stay reachable under a prefix.
+                    source.id == SERVER_SOURCE_ID -> "${SERVER_SOURCE_ID}_${def.name}"
+                    else -> null
                 }
+                if (name == null || map.containsKey(name)) {
+                    Log.w(TAG, "Tool name clash '${def.name}': keeping first source, ignoring '${source.id}'")
+                    continue
+                }
+                if (name != def.name) Log.i(TAG, "Tool name clash '${def.name}': exposing '${source.id}' tool as '$name'")
+                map[name] = Entry(def.copy(name = name), source, def.name)
             }
         }
         return map
@@ -24,10 +32,11 @@ class ToolRegistry(private val sources: List<ToolSource>) {
 
     suspend fun call(name: String, args: JsonObject): ToolResult {
         val entry = entries()[name] ?: return ToolResult(listOf("Unknown tool: $name"), isError = true)
-        return entry.source.callTool(name, args)
+        return entry.source.callTool(entry.sourceName, args)
     }
 
     private companion object {
         const val TAG = "Alfred/Tools"
+        const val SERVER_SOURCE_ID = "server"
     }
 }

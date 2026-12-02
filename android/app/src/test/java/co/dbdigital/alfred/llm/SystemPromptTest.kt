@@ -16,6 +16,18 @@ class SystemPromptTest {
     }
 
     @Test
+    fun dynamicAddsUnavailableLine() {
+        val now = ZonedDateTime.of(2026, 3, 29, 9, 5, 0, 0, ZoneId.of("Europe/London"))
+        val line = "Your list tools are unavailable right now: the Alfred server can't be reached; " +
+            "check Tailscale is on and the Mac is awake."
+        assertFalse(SystemPrompt.dynamic(now).contains("unavailable"))
+        assertFalse(SystemPrompt.dynamic(now, remoteUnavailable = false).contains("unavailable"))
+        val text = SystemPrompt.dynamic(now, remoteUnavailable = true)
+        assertTrue(text, text.startsWith(SystemPrompt.dynamic(now)))
+        assertTrue(text, text.endsWith(line))
+    }
+
+    @Test
     fun staticTellsAlfredNotToSaySir() {
         val text = SystemPrompt.STATIC
         assertTrue(text, text.contains("Never call him \"sir\""))
