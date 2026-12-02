@@ -63,4 +63,13 @@ class SettingsRepositoryTest {
         }
         assertNull(SettingsRepository(dataStore, failing).current().apiKey)
     }
+
+    @Test fun providerExceptionYieldsNullKey() = runBlocking {
+        repo.setApiKey("sk-test")
+        val failing = object : KeyCipher {
+            override fun encrypt(plain: String) = plain
+            override fun decrypt(cipher: String): String = throw java.security.ProviderException("keystore")
+        }
+        assertNull(SettingsRepository(dataStore, failing).current().apiKey)
+    }
 }

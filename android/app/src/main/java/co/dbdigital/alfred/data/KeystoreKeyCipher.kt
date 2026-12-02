@@ -38,6 +38,7 @@ class KeystoreKeyCipher : KeyCipher {
 
     override fun decrypt(cipher: String): String {
         val bytes = Base64.decode(cipher, Base64.NO_WRAP)
+        require(bytes.size > IV_BYTES) { "Ciphertext too short" }
         val c = Cipher.getInstance(TRANSFORM)
         c.init(
             Cipher.DECRYPT_MODE,

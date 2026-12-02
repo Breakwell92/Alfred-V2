@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 enum class Effort {
     LOW, MEDIUM, HIGH;
@@ -42,6 +43,9 @@ class SettingsRepository(
         cipher.decrypt(stored)
     } catch (e: GeneralSecurityException) {
         Log.w(TAG, "Stored API key could not be decrypted; treating as unset (${e.javaClass.simpleName})")
+        null
+    } catch (e: ProviderException) {
+        Log.w(TAG, "Keystore provider failed while decrypting API key; treating as unset (${e.javaClass.simpleName})")
         null
     } catch (e: IllegalArgumentException) {
         Log.w(TAG, "Stored API key is malformed; treating as unset (${e.javaClass.simpleName})")
