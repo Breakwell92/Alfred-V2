@@ -64,7 +64,7 @@ Dan says "remind me to call the garage at 4pm" and gets a notification at 4pm, e
 ### Behaviour
 - **Firing a repeating reminder advances it** (my call; otherwise an ignored daily reminder would stay overdue and never fire again). When the phone shows a repeating reminder, it moves `due_local`/`due_at` to the next occurrence strictly after now (missed occurrences are skipped, not fired) and pushes the row. The repeat maths therefore lives on the phone only; the server never computes occurrences and `list_reminders` shows `due_at` as stored.
 - **Done** (from the phone): a one-off reminder gets `done_at`. For a repeating one Done just dismisses the notification, because the series already advanced when it fired. Done clears `snoozed_until`.
-- **Snooze** sets `snoozed_until` (default 1 hour) and leaves the series alone. The fire time is the earlier of `snoozed_until` and `due_at`; when a snoozed re-fire is shown, `snoozed_until` is cleared.
+- **Snooze** sets `snoozed_until` (default 1 hour) and leaves the series alone. For a one-off reminder the fire time is `snoozed_until`; for a repeating one it is the earlier of `snoozed_until` and `due_at` (a fired one-off's `due_at` is already past, so the earlier-of rule would ignore its snooze); when a snoozed re-fire is shown, `snoozed_until` is cleared.
 - **Editing** has no tool (my call): "move it to 5pm" is a cancel plus an add, which Claude can do in two calls.
 - **Cancel** tombstones the reminder (for a repeating one, the whole series).
 

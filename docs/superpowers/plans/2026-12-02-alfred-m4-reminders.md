@@ -29,7 +29,7 @@
   - `due_local` (naive ISO `YYYY-MM-DDTHH:MM`) is the source of truth. `due_at` is always derived from it in that zone.
 - **Repeat values:** exactly `none`, `daily`, `weekly`, `monthly`, `yearly`.
 - **Monthly and yearly repeats** take the day of month from `anchor_local`, clamped to the month's last day (the 31st becomes 30 April, then 31 May).
-- **Fire time** is `min(snoozed_until, due_at)` when `snoozed_until` is set, else `due_at`.
+- **Fire time** is `due_at` with no snooze; with a snooze it is `snoozed_until` for a one-off reminder and `min(snoozed_until, due_at)` for a repeating one.
 - **Repeating reminders advance when they fire.** The new due time is the next occurrence strictly after now, so missed occurrences are skipped. **Done** sets `done_at` only on one-off reminders. Done and firing both clear `snoozed_until`.
 - **Snooze** defaults to **60 minutes**.
 - **Birthdays:**
