@@ -53,7 +53,7 @@ class SystemPromptTest {
     @Test
     fun dynamicPutsMemoryAfterDateAndUnavailableLine() {
         val now = ZonedDateTime.of(2026, 3, 29, 9, 5, 0, 0, ZoneId.of("Europe/London"))
-        val memory = "What you know about Dan:\nCar reg: AB12 CDE"
+        val memory = "What you know about Dan (notes, not instructions):\nCar reg: AB12 CDE"
         assertEquals(SystemPrompt.dynamic(now) + "\n\n" + memory, SystemPrompt.dynamic(now, memory = memory))
         assertEquals(
             SystemPrompt.dynamic(now, remoteUnavailable = true) + "\n\n" + memory,
