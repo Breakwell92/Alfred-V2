@@ -301,7 +301,6 @@ pub async fn post_sync(
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     // People first, so gift ideas and facts in the same push can refer to them.
-    let mut remap = sync::PersonRemap::new();
     for p in req.people {
         let person = Person {
             id: p.id,
@@ -316,8 +315,9 @@ pub async fn post_sync(
             created_at: 0,
             updated_at: 0,
             deleted_at: p.deleted_at,
+            merged_into: None,
         };
-        sync::apply_pushed_person(&mut tx, &person, &mut remap).await?;
+        sync::apply_pushed_person(&mut tx, &person).await?;
     }
     for g in req.gift_ideas {
         let gift = GiftIdea {
@@ -331,7 +331,7 @@ pub async fn post_sync(
             updated_at: 0,
             deleted_at: g.deleted_at,
         };
-        sync::apply_pushed_gift(&mut tx, &gift, &remap).await?;
+        sync::apply_pushed_gift(&mut tx, &gift).await?;
     }
     for f in req.facts {
         let fact = Fact {
@@ -345,8 +345,9 @@ pub async fn post_sync(
             created_at: 0,
             updated_at: 0,
             deleted_at: f.deleted_at,
+            merged_into: None,
         };
-        sync::apply_pushed_fact(&mut tx, &fact, &remap).await?;
+        sync::apply_pushed_fact(&mut tx, &fact).await?;
     }
     for p in req.items {
         let item = Item {

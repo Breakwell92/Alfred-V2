@@ -3,8 +3,6 @@
 //! identical replay changes nothing. The client's `rev`, `created_at` and `updated_at` are
 //! ignored; a pushed `deleted_at` only means "delete" and the server stamps its own time.
 
-use std::collections::HashMap;
-
 use anyhow::Result;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
@@ -71,9 +69,6 @@ pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<Changes> {
     })
 }
 
-/// Person ids merged into another person during this push: pushed id -> surviving id.
-pub type PersonRemap = HashMap<String, String>;
-
 fn same_person(a: &Person, b: &Person) -> bool {
     a.name == b.name
         && a.nicknames == b.nicknames
@@ -84,12 +79,17 @@ fn same_person(a: &Person, b: &Person) -> bool {
         && a.notes == b.notes
 }
 
-async fn insert_person_tombstone(tx: &mut Tx<'_>, id: &str, name: &str) -> Result<()> {
+async fn insert_person_tombstone(
+    tx: &mut Tx<'_>,
+    id: &str,
+    name: &str,
+    merged_into: Option<&str>,
+) -> Result<()> {
     let rev = next_rev(tx).await?;
     let now = now_ms();
     sqlx::query(
-        "INSERT INTO people (id, name, nicknames, rev, created_at, updated_at, deleted_at)
-         VALUES (?, ?, '[]', ?, ?, ?, ?)",
+        "INSERT INTO people (id, name, nicknames, rev, created_at, updated_at, deleted_at, merged_into)
+         VALUES (?, ?, '[]', ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(name)
@@ -97,20 +97,31 @@ async fn insert_person_tombstone(tx: &mut Tx<'_>, id: &str, name: &str) -> Resul
     .bind(now)
     .bind(now)
     .bind(now)
+    .bind(merged_into)
     .execute(&mut **tx)
     .await?;
     Ok(())
 }
 
+/// Gives a person a new rev without changing its content, so the response carries the
+/// server's version (used when a pushed rename is ignored for a clash).
+async fn touch_person(tx: &mut Tx<'_>, id: &str) -> Result<()> {
+    let rev = next_rev(tx).await?;
+    sqlx::query("UPDATE people SET rev = ?, updated_at = ? WHERE id = ?")
+        .bind(rev)
+        .bind(now_ms())
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// Applies one pushed person. A delete cascades like `people::delete_person`. An edit that
-/// renames onto another live person's name is ignored. A new person whose name matches a
-/// live person is merged into them (non-empty pushed fields win, the surviving name is
-/// kept), the pushed id is stored as a tombstone and recorded in `remap`.
-pub async fn apply_pushed_person(
-    tx: &mut Tx<'_>,
-    pushed: &Person,
-    remap: &mut PersonRemap,
-) -> Result<Applied> {
+/// renames onto another live person's name is ignored and the server row is re-sent. A new
+/// person whose name matches a live person is merged into them (non-empty pushed fields
+/// win, the surviving name is kept) and the pushed id is stored as a tombstone with
+/// `merged_into` pointing at the survivor, so later references to it are redirected.
+pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<Applied> {
     let mut p = pushed.clone();
     p.name = p.name.trim().to_string();
     p.nicknames = clean_nicknames(&p.nicknames);
@@ -141,6 +152,7 @@ pub async fn apply_pushed_person(
             .iter()
             .any(|o| o.id != cur.id && person_key(&o.name) == k);
         if clash {
+            touch_person(tx, &cur.id).await?;
             return Ok(Applied::IgnoredClash);
         }
         p.rev = next_rev(tx).await?;
@@ -151,7 +163,7 @@ pub async fn apply_pushed_person(
     }
 
     if want_deleted {
-        insert_person_tombstone(tx, &p.id, &p.name).await?;
+        insert_person_tombstone(tx, &p.id, &p.name, None).await?;
         return Ok(Applied::Applied);
     }
 
@@ -181,8 +193,7 @@ pub async fn apply_pushed_person(
             merged.updated_at = now_ms();
             write_person(tx, &merged).await?;
         }
-        insert_person_tombstone(tx, &p.id, &p.name).await?;
-        remap.insert(p.id.clone(), canon.id);
+        insert_person_tombstone(tx, &p.id, &p.name, Some(&canon.id)).await?;
         return Ok(Applied::Applied);
     }
 
@@ -193,29 +204,34 @@ pub async fn apply_pushed_person(
     Ok(Applied::Applied)
 }
 
-async fn live_person(tx: &mut Tx<'_>, id: &str) -> Result<bool> {
-    let live: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM people WHERE id = ? AND deleted_at IS NULL")
+/// The live person a pushed `person_id` refers to: the id itself, or for a merge tombstone
+/// the person it was merged into (one hop; merges always target a live, never-merged row).
+async fn resolve_person(tx: &mut Tx<'_>, id: &str) -> Result<Option<String>> {
+    let row: Option<(Option<i64>, Option<String>)> =
+        sqlx::query_as("SELECT deleted_at, merged_into FROM people WHERE id = ?")
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?;
-    Ok(live.is_some())
+    let target = match row {
+        None => return Ok(None),
+        Some((None, _)) => return Ok(Some(id.to_string())),
+        Some((Some(_), None)) => return Ok(None),
+        Some((Some(_), Some(target))) => target,
+    };
+    let live: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM people WHERE id = ? AND deleted_at IS NULL")
+            .bind(&target)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(live.map(|_| target))
 }
 
-fn resolve<'a>(remap: &'a PersonRemap, id: &'a str) -> &'a str {
-    remap.get(id).map(String::as_str).unwrap_or(id)
-}
-
-/// Applies one pushed gift idea. Its person (after `remap`) must be live, else it is ignored.
-pub async fn apply_pushed_gift(
-    tx: &mut Tx<'_>,
-    pushed: &GiftIdea,
-    remap: &PersonRemap,
-) -> Result<Applied> {
-    let person_id = resolve(remap, &pushed.person_id).to_string();
-    if !live_person(tx, &person_id).await? {
+/// Applies one pushed gift idea. Its person (after following a merge redirect) must be
+/// live, else it is ignored.
+pub async fn apply_pushed_gift(tx: &mut Tx<'_>, pushed: &GiftIdea) -> Result<Applied> {
+    let Some(person_id) = resolve_person(tx, &pushed.person_id).await? else {
         return Ok(Applied::IgnoredTombstoned);
-    }
+    };
     let idea = pushed.idea.trim().to_string();
     let notes = blank_to_none(pushed.notes.clone());
     let want_deleted = pushed.deleted_at.is_some();
@@ -278,8 +294,9 @@ async fn insert_fact_row(tx: &mut Tx<'_>, f: &Fact, deleted: bool) -> Result<()>
     let rev = next_rev(tx).await?;
     let now = now_ms();
     sqlx::query(
-        "INSERT INTO facts (id, key, value, person_id, source, pinned, rev, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO facts (id, key, value, person_id, source, pinned, rev, created_at, updated_at,
+                            deleted_at, merged_into)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&f.id)
     .bind(&f.key)
@@ -291,11 +308,21 @@ async fn insert_fact_row(tx: &mut Tx<'_>, f: &Fact, deleted: bool) -> Result<()>
     .bind(now)
     .bind(now)
     .bind(deleted.then_some(now))
+    .bind(&f.merged_into)
     .execute(&mut **tx)
     .await?;
     Ok(())
 }
 
+async fn fetch_fact(tx: &mut Tx<'_>, id: &str) -> Result<Option<Fact>> {
+    Ok(sqlx::query("SELECT * FROM facts WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|r| fact_from(&r)))
+}
+
+/// A new rev for a fact without changing its content.
 async fn bump_fact(tx: &mut Tx<'_>, id: &str) -> Result<()> {
     let rev = next_rev(tx).await?;
     sqlx::query("UPDATE facts SET rev = ?, updated_at = ? WHERE id = ?")
@@ -308,31 +335,34 @@ async fn bump_fact(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 }
 
 /// Applies one pushed fact. Live values go through `upsert_fact`, so a changed value always
-/// writes history. A person id that is unknown or tombstoned (after `remap`) is stored as
-/// null. A new fact whose key matches a live fact updates that fact and its own id is
-/// stored as a tombstone; an edit that renames the key onto another live fact is ignored.
-pub async fn apply_pushed_fact(
-    tx: &mut Tx<'_>,
-    pushed: &Fact,
-    remap: &PersonRemap,
-) -> Result<Applied> {
+/// writes history. A person id that is unknown or tombstoned (after following a merge
+/// redirect) is stored as null. A new fact whose key matches a live fact updates that fact
+/// and its own id is stored as a tombstone with `merged_into` set; a later edit of that id
+/// applies to the surviving fact. An edit that renames the key onto another live fact is
+/// ignored and the server row is re-sent.
+pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied> {
     let key = normalise_key(&pushed.key);
     if key.is_empty() {
         anyhow::bail!("fact key is empty");
     }
     let person_id = match pushed.person_id.as_deref() {
-        Some(pid) => {
-            let pid = resolve(remap, pid).to_string();
-            live_person(tx, &pid).await?.then_some(pid)
-        }
+        Some(pid) => resolve_person(tx, pid).await?,
         None => None,
     };
     let want_deleted = pushed.deleted_at.is_some();
-    let existing = sqlx::query("SELECT * FROM facts WHERE id = ?")
-        .bind(&pushed.id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .map(|r| fact_from(&r));
+    let mut existing = fetch_fact(tx, &pushed.id).await?;
+    // An edit of a fact id that was merged into another fact applies to that fact (one hop).
+    // A delete of a merged id stays ignored: the phone's copy is already a tombstone.
+    if !want_deleted
+        && let Some(target) = existing
+            .as_ref()
+            .filter(|f| f.deleted_at.is_some())
+            .and_then(|f| f.merged_into.clone())
+        && let Some(canon) = fetch_fact(tx, &target).await?
+        && canon.deleted_at.is_none()
+    {
+        existing = Some(canon);
+    }
 
     if let Some(cur) = existing {
         if cur.deleted_at.is_some() {
@@ -360,6 +390,7 @@ pub async fn apply_pushed_fact(
             .fetch_optional(&mut **tx)
             .await?;
             if clash.is_some() {
+                bump_fact(tx, &cur.id).await?;
                 return Ok(Applied::IgnoredClash);
             }
             sqlx::query("UPDATE facts SET key = ? WHERE id = ?")
@@ -407,6 +438,7 @@ pub async fn apply_pushed_fact(
         created_at: 0,
         updated_at: 0,
         deleted_at: None,
+        merged_into: None,
     };
     if want_deleted {
         insert_fact_row(tx, &row, true).await?;
@@ -418,7 +450,7 @@ pub async fn apply_pushed_fact(
             .fetch_optional(&mut **tx)
             .await?;
     if live.is_some() {
-        upsert_fact(
+        let canon = match upsert_fact(
             tx,
             &key,
             &pushed.value,
@@ -426,7 +458,16 @@ pub async fn apply_pushed_fact(
             &pushed.source,
             Some(pushed.pinned),
         )
-        .await?;
+        .await?
+        {
+            UpsertOutcome::Created(f) | UpsertOutcome::Updated(f) | UpsertOutcome::Unchanged(f) => {
+                f
+            }
+        };
+        let row = Fact {
+            merged_into: Some(canon.id),
+            ..row
+        };
         insert_fact_row(tx, &row, true).await?;
         return Ok(Applied::Applied);
     }

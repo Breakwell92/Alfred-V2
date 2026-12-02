@@ -24,6 +24,9 @@ pub struct Fact {
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
+    /// Set on a tombstone left by a sync merge: the id of the surviving row.
+    #[serde(default)]
+    pub merged_into: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +97,7 @@ pub(crate) fn fact_from(r: &SqliteRow) -> Fact {
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
         deleted_at: r.get("deleted_at"),
+        merged_into: r.get("merged_into"),
     }
 }
 
@@ -132,6 +136,7 @@ pub async fn upsert_fact(
             created_at: now,
             updated_at: now,
             deleted_at: None,
+            merged_into: None,
         };
         sqlx::query(
             "INSERT INTO facts (id, key, value, person_id, source, pinned, rev, created_at, updated_at)

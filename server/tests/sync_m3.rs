@@ -263,16 +263,6 @@ async fn push_fact_edit_writes_history() {
     let v = push(&state, json!({"since": 2, "facts": [u]})).await;
     assert_eq!(find(&v, "facts", F1)["pinned"], false);
     assert_eq!(history(&pool, "car_reg").await.len(), 1);
-    // an edit renaming the key onto another live fact is ignored
-    put_fact(&pool, "wifi", "hunter2").await;
-    let since = get(&state, 0).await["rev"].as_i64().unwrap();
-    let v = push(
-        &state,
-        json!({"since": since, "facts": [fact(F1, "wifi", "x")]}),
-    )
-    .await;
-    assert!(arr(&v, "facts").is_empty());
-    assert_eq!(v["rev"], since);
 }
 
 #[tokio::test]
@@ -402,26 +392,6 @@ async fn push_validation_rejects_bad_new_entities() {
 }
 
 #[tokio::test]
-async fn push_person_rename_clash_ignored() {
-    let (pool, state) = setup().await;
-    let kate = add(&pool, "Kate").await;
-    let tom = add(&pool, "Tom").await;
-    let v = push(
-        &state,
-        json!({"since": tom.rev, "people": [person(&tom.id, "KATE")]}),
-    )
-    .await;
-    assert!(arr(&v, "people").is_empty());
-    assert_eq!(v["rev"], tom.rev);
-    let live = people::live_people(&pool).await.unwrap();
-    assert_eq!(
-        live.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
-        ["Kate", "Tom"]
-    );
-    assert_ne!(kate.id, tom.id);
-}
-
-#[tokio::test]
 async fn push_fact_unlink_and_delete() {
     let (pool, state) = setup().await;
     let kate = add(&pool, "Kate").await;
@@ -445,4 +415,120 @@ async fn push_fact_unlink_and_delete() {
     let since = v["rev"].as_i64().unwrap();
     let v = push(&state, json!({"since": since, "facts": [d]})).await;
     assert!(arr(&v, "facts").is_empty());
+}
+
+#[tokio::test]
+async fn ignored_person_rename_clash_returns_server_row() {
+    let (pool, state) = setup().await;
+    add(&pool, "Kate").await;
+    let tom = add(&pool, "Tom").await;
+    let v = push(
+        &state,
+        json!({"since": tom.rev, "people": [person(&tom.id, "KATE")]}),
+    )
+    .await;
+    let got = find(&v, "people", &tom.id);
+    assert_eq!(got["name"], "Tom");
+    assert!(got["rev"].as_i64().unwrap() > tom.rev);
+    assert_eq!(arr(&v, "people").len(), 1);
+    let live = people::live_people(&pool).await.unwrap();
+    assert_eq!(
+        live.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        ["Kate", "Tom"]
+    );
+}
+
+#[tokio::test]
+async fn ignored_fact_key_clash_returns_server_row() {
+    let (pool, state) = setup().await;
+    let v = push(
+        &state,
+        json!({"since": 0, "facts": [fact(F1, "car_reg", "AB12 CDE")]}),
+    )
+    .await;
+    put_fact(&pool, "wifi", "hunter2").await;
+    let since = get(&state, 0).await["rev"].as_i64().unwrap();
+    assert!(since > v["rev"].as_i64().unwrap());
+    let v = push(
+        &state,
+        json!({"since": since, "facts": [fact(F1, "wifi", "x")]}),
+    )
+    .await;
+    let got = find(&v, "facts", F1);
+    assert_eq!(got["key"], "car_reg");
+    assert_eq!(got["value"], "AB12 CDE");
+    assert_eq!(arr(&v, "facts").len(), 1);
+    assert_eq!(history(&pool, "wifi").await.len(), 0);
+}
+
+/// Pushes a new "Kate" with id P1 while a live Kate exists; returns (kate id, rev after).
+async fn merge_kate(pool: &SqlitePool, state: &AppState) -> (String, i64) {
+    let kate = add(pool, "Kate").await;
+    let v = push(
+        state,
+        json!({"since": kate.rev, "people": [person(P1, "Kate")]}),
+    )
+    .await;
+    let tomb = find(&v, "people", P1);
+    assert!(tomb["deleted_at"].is_number());
+    assert_eq!(tomb["merged_into"], kate.id.as_str());
+    assert_eq!(
+        find(&get(state, 0).await, "people", &kate.id)["merged_into"],
+        Value::Null
+    );
+    (kate.id, v["rev"].as_i64().unwrap())
+}
+
+#[tokio::test]
+async fn later_push_gift_for_merged_person_follows_redirect() {
+    let (pool, state) = setup().await;
+    let (kate, since) = merge_kate(&pool, &state).await;
+    let v = push(
+        &state,
+        json!({"since": since, "gift_ideas": [gift(G1, P1, "scarf")]}),
+    )
+    .await;
+    assert_eq!(find(&v, "gift_ideas", G1)["person_id"], kate.as_str());
+    assert_eq!(
+        people::gift_ideas(&pool, &kate, true).await.unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn later_push_fact_link_to_merged_person_follows_redirect() {
+    let (pool, state) = setup().await;
+    let (kate, since) = merge_kate(&pool, &state).await;
+    let mut f = fact(F1, "kate_shoe_size", "6");
+    f["person_id"] = json!(P1);
+    let v = push(&state, json!({"since": since, "facts": [f]})).await;
+    assert_eq!(find(&v, "facts", F1)["person_id"], kate.as_str());
+}
+
+#[tokio::test]
+async fn later_edit_of_merged_fact_applies_to_canonical() {
+    let (pool, state) = setup().await;
+    let old = put_fact(&pool, "car_reg", "AB12 CDE").await;
+    let v = push(
+        &state,
+        json!({"since": old.rev, "facts": [fact(F1, "car_reg", "XY34 ZZZ")]}),
+    )
+    .await;
+    assert_eq!(find(&v, "facts", F1)["merged_into"], old.id.as_str());
+    assert_eq!(find(&v, "facts", &old.id)["merged_into"], Value::Null);
+    let since = v["rev"].as_i64().unwrap();
+    let mut e = fact(F1, "car_reg", "CD56 EFG");
+    e["pinned"] = json!(true);
+    let v = push(&state, json!({"since": since, "facts": [e]})).await;
+    let canon = find(&v, "facts", &old.id);
+    assert_eq!(canon["value"], "CD56 EFG");
+    assert_eq!(canon["pinned"], true);
+    assert_eq!(arr(&v, "facts").len(), 1);
+    assert_eq!(
+        history(&pool, "car_reg").await,
+        vec!["XY34 ZZZ", "AB12 CDE"]
+    );
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].id, old.id);
 }

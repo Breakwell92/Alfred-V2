@@ -23,6 +23,9 @@ pub struct Person {
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
+    /// Set on a tombstone left by a sync merge: the id of the surviving row.
+    #[serde(default)]
+    pub merged_into: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -228,6 +231,7 @@ pub(crate) fn person_from(r: &SqliteRow) -> Person {
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
         deleted_at: r.get("deleted_at"),
+        merged_into: r.get("merged_into"),
     }
 }
 
@@ -334,6 +338,7 @@ pub async fn add_person(pool: &SqlitePool, new: NewPerson) -> Result<AddOutcome>
         created_at: now,
         updated_at: now,
         deleted_at: None,
+        merged_into: None,
     };
     write_person(&mut tx, &person).await?;
     tx.commit().await?;
@@ -596,6 +601,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             deleted_at: None,
+            merged_into: None,
         }
     }
 
