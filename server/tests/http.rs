@@ -1,0 +1,94 @@
+use std::sync::Arc;
+
+use alfred_server::{AppState, Config, app, open_memory_db};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+async fn test_app() -> axum::Router {
+    app(AppState {
+        pool: open_memory_db().await.unwrap(),
+        token: Arc::from(TOKEN),
+    })
+}
+
+async fn body_bytes(res: axum::response::Response) -> Vec<u8> {
+    res.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn health_needs_no_token() {
+    let res = test_app()
+        .await
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(body_bytes(res).await, b"ok");
+}
+
+#[tokio::test]
+async fn missing_token_is_401_empty_body() {
+    let res = test_app()
+        .await
+        .oneshot(
+            Request::get("/api/sync?since=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(body_bytes(res).await.is_empty());
+}
+
+#[tokio::test]
+async fn wrong_token_is_401() {
+    let res = test_app()
+        .await
+        .oneshot(
+            Request::get("/api/sync?since=0")
+                .header("authorization", "Bearer nope-nope-nope-nope-nope-nope-no")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(body_bytes(res).await.is_empty());
+}
+
+#[tokio::test]
+async fn right_token_passes_auth() {
+    let res = test_app()
+        .await
+        .oneshot(
+            Request::get("/api/sync?since=0")
+                .header("authorization", format!("Bearer {TOKEN}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
+async fn schema_has_rev_counter() {
+    let pool = open_memory_db().await.unwrap();
+    let rev: i64 = sqlx::query_scalar("SELECT value FROM meta WHERE key = 'rev'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rev, 0);
+}
+
+#[test]
+fn config_rejects_short_token() {
+    assert!(Config::from_parts(None, Some("0123456789"), None).is_err());
+    assert!(Config::from_parts(None, None, None).is_err());
+    assert!(Config::from_parts(None, Some(TOKEN), None).is_ok());
+}
