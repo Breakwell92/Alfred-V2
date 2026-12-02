@@ -7,6 +7,33 @@ import java.time.LocalTime
 
 enum class BirthdayKind(val keyName: String) { HeadsUp("headsup"), Day("day") }
 
+/** Notified keys: `r:<reminderId>:<fireAtEpochMillis>` and `b:<personId>:<yyyy-mm-dd>:<headsup|day>`. */
+fun reminderKey(reminderId: String, fireAt: Long): String = "r:$reminderId:$fireAt"
+
+fun birthdayKey(personId: String, date: LocalDate, kind: BirthdayKind): String = "b:$personId:$date:${kind.keyName}"
+
+/** A key taken apart again; null for anything that isn't one of ours. */
+sealed interface ParsedKey {
+    data class Reminder(val reminderId: String) : ParsedKey
+    data class Birthday(val personId: String, val date: LocalDate, val kind: BirthdayKind) : ParsedKey
+}
+
+fun parseKey(key: String): ParsedKey? {
+    val parts = key.split(':')
+    return try {
+        when {
+            parts.size == 3 && parts[0] == "r" && parts[2].toLongOrNull() != null -> ParsedKey.Reminder(parts[1])
+            parts.size == 4 && parts[0] == "b" -> {
+                val kind = BirthdayKind.values().firstOrNull { it.keyName == parts[3] } ?: return null
+                ParsedKey.Birthday(parts[1], LocalDate.parse(parts[2]), kind)
+            }
+            else -> null
+        }
+    } catch (e: java.time.format.DateTimeParseException) {
+        null
+    }
+}
+
 /** One notification to show: an alarm to set (future) or one to show straight away (due now). */
 sealed interface Planned {
     val key: String
@@ -56,7 +83,7 @@ object SchedulePlanner {
         for (r in reminders) {
             if (r.deletedAt != null || r.doneAt != null) continue
             val at = Instant.ofEpochMilli(r.fireAt)
-            val key = "r:${r.id}:${r.fireAt}"
+            val key = reminderKey(r.id, r.fireAt)
             if (at > now) future += Planned.Reminder(key, at, r.id)
             else if (key !in notified) dueNow += Planned.Reminder(key, at, r.id)
         }
@@ -89,7 +116,7 @@ object SchedulePlanner {
         future: MutableList<Planned>,
         dueNow: MutableList<Planned>,
     ) {
-        val key = "b:$personId:$date:${kind.keyName}"
+        val key = birthdayKey(personId, date, kind)
         val snoozedTo = snoozes[key]
         if (snoozedTo == null && key in notified) return
         val at = snoozedTo ?: toInstant(fireDate.atTime(NINE_AM))

@@ -3,6 +3,9 @@ package co.dbdigital.alfred.di
 import android.content.Context
 import co.dbdigital.alfred.people.PeopleRepository
 import co.dbdigital.alfred.reminders.AndroidAlarms
+import co.dbdigital.alfred.reminders.FireHandler
+import co.dbdigital.alfred.reminders.Notifier
+import co.dbdigital.alfred.reminders.ReminderNotifier
 import co.dbdigital.alfred.reminders.PrefsPlannedKeys
 import co.dbdigital.alfred.reminders.ReminderRepository
 import co.dbdigital.alfred.reminders.ReminderScheduler
@@ -11,15 +14,34 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.Instant
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object RemindersModule {
     @Provides @Singleton
+    fun notifier(@ApplicationContext context: Context): Notifier = ReminderNotifier(context)
+
+    @Provides @Singleton
+    fun fireHandler(reminders: ReminderRepository, people: PeopleRepository, notifier: Notifier): FireHandler =
+        FireHandler(reminders, people, notifier, clock = Instant::now, headsUpDays = { HEADS_UP_DAYS })
+
+    @Provides @Singleton
     fun reminderScheduler(
         @ApplicationContext context: Context,
         reminders: ReminderRepository,
         people: PeopleRepository,
-    ): ReminderScheduler = ReminderScheduler(reminders, people, AndroidAlarms(context), PrefsPlannedKeys(context))
+        fireHandler: FireHandler,
+    ): ReminderScheduler = ReminderScheduler(
+        reminders,
+        people,
+        AndroidAlarms(context),
+        PrefsPlannedKeys(context),
+        headsUpDays = { HEADS_UP_DAYS },
+        onDueNow = fireHandler::onFire,
+    )
+
+    /** Days before a birthday for the heads-up (the setting arrives with the Settings task). */
+    private const val HEADS_UP_DAYS = 7
 }

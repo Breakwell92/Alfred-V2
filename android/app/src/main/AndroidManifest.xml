@@ -82,6 +82,10 @@
             android:name=".reminders.ReminderAlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".reminders.ReminderActionReceiver"
+            android:exported="false" />
+
         <!-- WorkManager is initialised on demand with Hilt's worker factory (AlfredApp). -->
         <provider
             android:name="androidx.startup.InitializationProvider"

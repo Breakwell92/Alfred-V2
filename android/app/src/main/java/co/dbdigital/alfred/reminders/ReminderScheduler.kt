@@ -52,7 +52,7 @@ class ReminderScheduler(
         val liveReminders = reminders.live.first()
         val livePeople: List<PersonEntity> = people.people().first()
         val now = clock()
-        val keys = (liveReminders.map { "r:${it.id}:${it.fireAt}" }).toSet()
+        val keys = (liveReminders.map { reminderKey(it.id, it.fireAt) }).toSet()
         val plan = SchedulePlanner.plan(
             reminders = liveReminders,
             people = livePeople,
@@ -93,7 +93,7 @@ class ReminderScheduler(
             val day = p.birthdayDay ?: continue
             val date = nextBirthday(month, day, today)
             for (kind in BirthdayKind.values()) {
-                val key = "b:${p.id}:$date:${kind.keyName}"
+                val key = birthdayKey(p.id, date, kind)
                 if (reminders.wasNotified(key)) out += key
             }
         }

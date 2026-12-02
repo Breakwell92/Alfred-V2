@@ -43,6 +43,11 @@ class ReminderRepository(
         edit(id) { it.copy(snoozedUntil = until.toEpochMilli()) }
     }
 
+    /** Drops the snooze (it has fired); a reminder with none is left alone. */
+    suspend fun clearSnooze(id: String) {
+        edit(id) { r -> if (r.snoozedUntil == null) null else r.copy(snoozedUntil = null) }
+    }
+
     /** Moves a repeating reminder to its next occurrence, clearing any snooze. */
     suspend fun advance(id: String, newDueLocal: LocalDateTime, newDueAt: Instant) {
         edit(id) { it.copy(dueLocal = newDueLocal.format(LOCAL_FORMAT), dueAt = newDueAt.toEpochMilli(), snoozedUntil = null) }
