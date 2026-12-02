@@ -1,0 +1,59 @@
+package co.dbdigital.alfred.reminders
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/** Fixed zone for all reminder maths; never the device zone. */
+val ALFRED_ZONE: ZoneId = ZoneId.of("Europe/London")
+
+/**
+ * Local time to instant, matching the server's parse_local: a time in the spring-forward gap
+ * moves forward by the gap; an ambiguous autumn time takes the earlier (BST) instant.
+ * ZonedDateTime.of already resolves both cases that way.
+ */
+fun toInstant(local: LocalDateTime): Instant = ZonedDateTime.of(local, ALFRED_ZONE).toInstant()
+
+/**
+ * First occurrence strictly after [after], stepping from [dueLocal]; null for "none".
+ * Monthly and yearly take the day of month (clamped to the month's length) and the
+ * time of day from [anchorLocal].
+ */
+fun nextOccurrence(
+    anchorLocal: LocalDateTime,
+    dueLocal: LocalDateTime,
+    repeat: String,
+    after: Instant,
+): LocalDateTime? {
+    if (repeat == "none") return null
+    var current = dueLocal
+    while (true) {
+        current = step(anchorLocal, current, repeat) ?: return null
+        if (toInstant(current) > after) return current
+    }
+}
+
+private fun step(anchor: LocalDateTime, from: LocalDateTime, repeat: String): LocalDateTime? =
+    when (repeat) {
+        "daily" -> from.plusDays(1)
+        "weekly" -> from.plusWeeks(1)
+        "monthly" -> clampedMonth(anchor, YearMonth.from(from).plusMonths(1))
+        "yearly" -> clampedMonth(anchor, YearMonth.from(from).plusYears(1))
+        else -> null
+    }
+
+private fun clampedMonth(anchor: LocalDateTime, ym: YearMonth): LocalDateTime =
+    ym.atDay(minOf(anchor.dayOfMonth, ym.lengthOfMonth())).atTime(anchor.toLocalTime())
+
+/** The birthday date in [year]; 29 February falls on 28 February in non-leap years. */
+fun birthdayOn(month: Int, day: Int, year: Int): LocalDate =
+    YearMonth.of(year, month).let { it.atDay(minOf(day, it.lengthOfMonth())) }
+
+/** The next birthday on or after [today] (today counts). */
+fun nextBirthday(month: Int, day: Int, today: LocalDate): LocalDate {
+    val thisYear = birthdayOn(month, day, today.year)
+    return if (thisYear >= today) thisYear else birthdayOn(month, day, today.year + 1)
+}
