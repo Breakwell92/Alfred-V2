@@ -535,30 +535,61 @@ async fn later_edit_of_merged_fact_applies_to_canonical() {
 }
 
 #[tokio::test]
+async fn new_fact_key_clash_keeps_canonical_pin() {
+    let (pool, state) = setup().await;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let old = match facts::upsert_fact(&mut tx, "car_reg", "AB12 CDE", None, "said", Some(true))
+        .await
+        .unwrap()
+    {
+        UpsertOutcome::Created(f) => f,
+        o => panic!("expected created, got {o:?}"),
+    };
+    tx.commit().await.unwrap();
+    // A new row for a key the phone had not cached, unpinned, merges into the pinned fact.
+    let v = push(
+        &state,
+        json!({"since": old.rev, "facts": [fact(F1, "car_reg", "XY34 ZZZ")]}),
+    )
+    .await;
+    assert_eq!(find(&v, "facts", F1)["merged_into"], old.id.as_str());
+    let canon = find(&v, "facts", &old.id);
+    assert_eq!(canon["value"], "XY34 ZZZ");
+    assert_eq!(canon["pinned"], true);
+    assert_eq!(history(&pool, "car_reg").await, vec!["AB12 CDE"]);
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live.len(), 1);
+    assert!(live[0].pinned);
+}
+
+#[tokio::test]
 async fn redirected_fact_edit_keeps_canonical_link_and_pin() {
     let (pool, state) = setup().await;
     let kate = add(&pool, "Kate").await;
-    let old = put_fact(&pool, "kate_shoe_size", "5").await;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let old = match facts::upsert_fact(
+        &mut tx,
+        "kate_shoe_size",
+        "5",
+        Some(&kate.id),
+        "said",
+        Some(true),
+    )
+    .await
+    .unwrap()
+    {
+        UpsertOutcome::Created(f) => f,
+        o => panic!("expected created, got {o:?}"),
+    };
+    tx.commit().await.unwrap();
+    // The phone pushes a new, unlinked and unpinned row for the same key: it merges.
     let v = push(
         &state,
         json!({"since": old.rev, "facts": [fact(F1, "kate_shoe_size", "6")]}),
     )
     .await;
     assert_eq!(find(&v, "facts", F1)["merged_into"], old.id.as_str());
-    // Link the canonical fact to Kate and pin it after the merge.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    facts::upsert_fact(
-        &mut tx,
-        "kate_shoe_size",
-        "6",
-        Some(&kate.id),
-        "said",
-        Some(true),
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
-    let since = get(&state, 0).await["rev"].as_i64().unwrap();
+    let since = v["rev"].as_i64().unwrap();
     // The phone still holds the merged id, unlinked and unpinned, and edits its value.
     let v = push(
         &state,

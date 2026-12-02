@@ -387,7 +387,7 @@ async fn bump_fact(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 /// Applies one pushed fact. Live values go through `upsert_fact`, so a changed value always
 /// writes history. A person id that is unknown or tombstoned (after following a merge
 /// redirect) is stored as null. A new fact whose key matches a live fact updates that fact
-/// and its own id is stored as a tombstone with `merged_into` set; a later edit of that id
+/// (keeping its pin) and its own id is stored as a tombstone with `merged_into` set; a later edit of that id
 /// applies to the surviving fact (value, source and a non-null person; the survivor's pin
 /// and a null person are kept). An edit that renames the key onto another live fact is
 /// ignored and the server row is re-sent.
@@ -504,13 +504,15 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
             .fetch_optional(&mut **tx)
             .await?;
     if live.is_some() {
+        // The live fact keeps its pin: the phone may not have cached it (an extracted fact
+        // for a key it had not seen), so its unpinned new row must not unpin it.
         let canon = match upsert_fact(
             tx,
             &key,
             &pushed.value,
             person_id.as_deref(),
             &pushed.source,
-            Some(pushed.pinned),
+            None,
         )
         .await?
         {
