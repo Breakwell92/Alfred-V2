@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import co.dbdigital.alfred.lists.PersonEntity
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Duration
 import java.time.Instant
 
 /** Where alarms are set; [AndroidAlarms] in the app, a fake in tests. */
@@ -61,9 +63,19 @@ class ReminderScheduler(
             now = now,
             headsUpDays = headsUpDays(),
         )
-        val wanted = plan.future.map { it.key }.toSet()
+        // Only the next few weeks get alarms (Android caps an app at 500); reschedules run at
+        // least every 30 minutes, so later ones are set as they come into range.
+        val horizon = now.plus(ALARM_HORIZON)
+        val soon = plan.future.filter { it.at <= horizon }
+        val wanted = soon.map { it.key }.toSet()
         for (stale in plannedKeys.load() - wanted) alarms.cancel(stale)
-        for (planned in plan.future) alarms.set(planned)
+        for (planned in soon) {
+            try {
+                alarms.set(planned)
+            } catch (e: IllegalStateException) {
+                Log.w("Alfred/Reminders", "Couldn't set the alarm for ${planned.key}", e)
+            }
+        }
         plannedKeys.save(wanted)
         for (planned in plan.dueNow) onDueNow(planned.key)
     }
@@ -102,6 +114,9 @@ class ReminderScheduler(
 
     companion object {
         const val EXTRA_KEY = "key"
+
+        /** How far ahead alarms are set. */
+        val ALARM_HORIZON: Duration = Duration.ofDays(35)
     }
 }
 
@@ -120,6 +135,12 @@ internal fun setExactOrFallBack(canExact: Boolean, exact: () -> Unit, inexact: (
     }
     inexact()
 }
+
+/**
+ * Gives each key's intents their own identity: extras aren't part of a PendingIntent's identity
+ * and request codes from hashCode can collide, but the data URI is compared in full.
+ */
+internal fun keyUri(key: String): Uri = Uri.fromParts("alfred", key, null)
 
 /** [Alarms] on the system AlarmManager; falls back to an inexact alarm without exact-alarm access. */
 class AndroidAlarms(private val context: Context) : Alarms {
@@ -144,10 +165,12 @@ class AndroidAlarms(private val context: Context) : Alarms {
     }
 
     private fun pendingIntent(key: String, create: Boolean): PendingIntent? {
-        val intent = Intent(context, ReminderAlarmReceiver::class.java).putExtra(ReminderScheduler.EXTRA_KEY, key)
+        val intent = Intent(context, ReminderAlarmReceiver::class.java)
+            .setData(keyUri(key))
+            .putExtra(ReminderScheduler.EXTRA_KEY, key)
         val flags = PendingIntent.FLAG_IMMUTABLE or
             if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
-        return PendingIntent.getBroadcast(context, key.hashCode(), intent, flags)
+        return PendingIntent.getBroadcast(context, 0, intent, flags)
     }
 }
 

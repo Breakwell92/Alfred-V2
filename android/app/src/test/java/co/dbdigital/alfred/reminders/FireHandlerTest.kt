@@ -38,12 +38,18 @@ private class FakeNotifier : Notifier {
     val cancelled = mutableListOf<String>()
 
     var showDelayMs = 0L
-    override fun showReminder(r: ReminderEntity, person: PersonEntity?) {
+    /** False as if notifications were turned off: nothing is posted. */
+    var enabled = true
+    override fun showReminder(r: ReminderEntity, person: PersonEntity?): Boolean {
+        if (!enabled) return false
         if (showDelayMs > 0) Thread.sleep(showDelayMs)
         synchronized(reminders) { reminders += r to person }
+        return true
     }
-    override fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>) {
+    override fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>): Boolean {
+        if (!enabled) return false
         birthdays += Shown(p, date, kind, gifts)
+        return true
     }
     override fun cancel(key: String) { cancelled += key }
 }
@@ -189,6 +195,75 @@ class FireHandlerTest {
         assertNull(r.snoozedUntil)
         assertEquals("2026-03-11T16:00", r.dueLocal)
         assertEquals(due, r.dueAt)
+    }
+
+    /** A reschedule as the app runs one, with due-now keys going straight to the handler. */
+    private suspend fun reschedule() {
+        val alarms = object : Alarms {
+            override fun set(planned: Planned) {}
+            override fun cancel(key: String) {}
+        }
+        val keys = object : PlannedKeys {
+            override fun load() = emptySet<String>()
+            override fun save(keys: Set<String>) {}
+        }
+        ReminderScheduler(repo, people, alarms, keys, headsUpDays = { headsUp }, onDueNow = { handler.onFire(it) }, clock = { now })
+            .rescheduleAll()
+    }
+
+    @Test fun fire_oneOffSnoozedBeforeDue_showsOnceAtSnoozeTime() = runBlocking {
+        // Due 15:30, snoozed by voice before then to 16:00 (now): it never showed at 15:30.
+        val due = nowMs - 1_800_000
+        seed(oneOff(snoozedUntil = nowMs, dueAt = due))
+
+        handler.onFire(key("R1", nowMs))
+        reschedule()
+
+        assertEquals(1, notifier.reminders.size)
+        assertTrue(repo.wasNotified(key("R1", due)))
+        assertNull(repo.get("R1")!!.snoozedUntil)
+    }
+
+    @Test fun fire_repeatingSnoozeFiredLate_showsOnceAndAdvances() = runBlocking {
+        // Daily at 15:00, snoozed to 14:00; the phone was off and the alarm lands at 16:00.
+        val due = toInstant(LocalDateTime.parse("2026-03-10T15:00")).toEpochMilli()
+        val snoozed = toInstant(LocalDateTime.parse("2026-03-10T14:00")).toEpochMilli()
+        seed(serverReminder("R1", "pills", 1, dueLocal = "2026-03-10T15:00", dueAt = due, repeat = "daily", snoozedUntil = snoozed))
+
+        handler.onFire(key("R1", snoozed))
+        reschedule()
+
+        assertEquals(1, notifier.reminders.size)
+        val r = repo.get("R1")!!
+        assertEquals("2026-03-11T15:00", r.dueLocal)
+        assertNull(r.snoozedUntil)
+    }
+
+    @Test fun fire_withNotificationsOff_leavesReminderUnconsumed() = runBlocking {
+        val oldDue = toInstant(LocalDateTime.parse("2026-03-07T16:00")).toEpochMilli()
+        seed(oneOff(), serverReminder("R2", "bins", 1, dueLocal = "2026-03-07T16:00", dueAt = oldDue, repeat = "daily"))
+        notifier.enabled = false
+
+        handler.onFire(key("R1", nowMs))
+        handler.onFire(key("R2", oldDue))
+
+        assertFalse(repo.wasNotified(key("R1", nowMs)))
+        assertFalse(repo.wasNotified(key("R2", oldDue)))
+        assertEquals("2026-03-07T16:00", repo.get("R2")!!.dueLocal)
+
+        notifier.enabled = true
+        handler.onFire(key("R1", nowMs))
+        assertEquals(1, notifier.reminders.size)
+        assertTrue(repo.wasNotified(key("R1", nowMs)))
+    }
+
+    @Test fun fire_birthdayWithNotificationsOff_leavesKeyUnconsumed() = runBlocking {
+        val kate = addPerson()
+        notifier.enabled = false
+
+        handler.onFire(headsUpKey(kate))
+
+        assertFalse(repo.wasNotified(headsUpKey(kate)))
     }
 
     @Test fun fire_reminderWithPerson_passesPerson() = runBlocking {

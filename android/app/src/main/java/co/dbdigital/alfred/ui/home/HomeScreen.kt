@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,6 +121,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+
+    LaunchedEffect(Unit) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (shouldAutoAskNotifications(Build.VERSION.SDK_INT, notifications, askedBefore(context, permission))) {
+            markAsked(context, permission)
+            notificationsLauncher.launch(permission)
+        }
+    }
 
     // Once denied with no rationale on offer, the system will not show the dialog again.
     fun permanentlyDenied(vararg permissions: String): Boolean {

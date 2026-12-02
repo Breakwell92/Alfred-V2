@@ -34,4 +34,11 @@ class SetupStatusTest {
         assertEquals(false, all.copy(notificationsGranted = false).complete)
         assertEquals(false, all.copy(exactAlarmsAllowed = false).complete)
     }
+
+    @Test fun notificationsAskedAutomaticallyOnceOnApi33Up() {
+        assertEquals(true, shouldAutoAskNotifications(sdkInt = 33, granted = false, askedBefore = false))
+        assertEquals(false, shouldAutoAskNotifications(sdkInt = 33, granted = false, askedBefore = true))
+        assertEquals(false, shouldAutoAskNotifications(sdkInt = 35, granted = true, askedBefore = false))
+        assertEquals(false, shouldAutoAskNotifications(sdkInt = 32, granted = false, askedBefore = false))
+    }
 }

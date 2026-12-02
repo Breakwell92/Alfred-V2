@@ -12,8 +12,10 @@ import java.time.LocalDateTime
 
 /** Shows and withdraws notifications; [ReminderNotifier] in the app, a fake in tests. */
 interface Notifier {
-    fun showReminder(r: ReminderEntity, person: PersonEntity?)
-    fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>)
+    /** True when the notification was posted (false with notifications turned off). */
+    fun showReminder(r: ReminderEntity, person: PersonEntity?): Boolean
+    /** True when the notification was posted (false with notifications turned off). */
+    fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>): Boolean
     fun cancel(key: String)
 }
 
@@ -66,15 +68,26 @@ class FireHandler(
         if (reminderKey(r.id, r.fireAt) != key || repo.wasNotified(key)) return
 
         val person = r.personId?.let { people.person(it).first() }
-        notifier.showReminder(r, person)
+        // Not posted (notifications off): leave it unconsumed so it shows once they're back on.
+        if (!notifier.showReminder(r, person)) return
         repo.markNotified(key, now)
 
         val snoozeFired = r.snoozedUntil != null && (r.repeat == "none" || r.snoozedUntil < r.dueAt)
-        if (snoozeFired) {
-            repo.clearSnooze(r.id)
-        } else {
-            val next = nextOccurrence(LocalDateTime.parse(r.anchorLocal), LocalDateTime.parse(r.dueLocal), r.repeat, now)
-            if (next != null) repo.advance(r.id, next, toInstant(next))
+        val duePassed = r.dueAt <= now.toEpochMilli()
+        when {
+            // A one-off snoozed before it was due (by voice) never showed at its due time; this
+            // showing covers it, or the next reschedule would show it again.
+            snoozeFired && r.repeat == "none" -> {
+                if (duePassed) repo.markNotified(reminderKey(r.id, r.dueAt), now)
+                repo.clearSnooze(r.id)
+            }
+            // An early snooze of a repeating reminder; its own occurrence is still to come.
+            snoozeFired && !duePassed -> repo.clearSnooze(r.id)
+            // Its occurrence (or a snooze that fired late, after it) has shown: move the series on.
+            else -> {
+                val next = nextOccurrence(LocalDateTime.parse(r.anchorLocal), LocalDateTime.parse(r.dueLocal), r.repeat, now)
+                if (next != null) repo.advance(r.id, next, toInstant(next))
+            }
         }
     }
 
@@ -92,7 +105,7 @@ class FireHandler(
         } else {
             emptyList()
         }
-        notifier.showBirthday(person, parsed.date, parsed.kind, gifts)
+        if (!notifier.showBirthday(person, parsed.date, parsed.kind, gifts)) return
         repo.markNotified(key, now)
         repo.clearBirthdaySnooze(key)
     }

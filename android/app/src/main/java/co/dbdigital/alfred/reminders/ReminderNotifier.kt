@@ -45,20 +45,20 @@ object NotificationText {
         gifts.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Gift ideas: ") { it.idea }
 }
 
-/** Posts the reminder and birthday notifications. Quietly does nothing without notification permission. */
+/** Posts the reminder and birthday notifications. Posts nothing (and says so) without notification permission. */
 class ReminderNotifier(private val context: Context, private val today: () -> LocalDate = { LocalDate.now(ALFRED_ZONE) }) : Notifier {
     private val manager = NotificationManagerCompat.from(context)
 
-    override fun showReminder(r: ReminderEntity, person: PersonEntity?) {
+    override fun showReminder(r: ReminderEntity, person: PersonEntity?): Boolean {
         val key = reminderKey(r.id, r.fireAt)
         val body = NotificationText.reminderBody(LocalDateTime.parse(r.dueLocal), today(), person)
         val builder = base(CHANNEL_REMINDERS, key, r.text, body)
             .addAction(0, "Done", actionIntent(ReminderActionReceiver.ACTION_DONE, key))
             .addAction(0, "Snooze 1 hour", actionIntent(ReminderActionReceiver.ACTION_SNOOZE, key))
-        post(key, builder)
+        return post(key, builder)
     }
 
-    override fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>) {
+    override fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>): Boolean {
         val key = birthdayKey(p.id, date, kind)
         val headline = when (kind) {
             BirthdayKind.HeadsUp -> NotificationText.headsUp(p.name, date, p.birthdayYear)
@@ -67,11 +67,12 @@ class ReminderNotifier(private val context: Context, private val today: () -> Lo
         val builder = base(CHANNEL_BIRTHDAYS, key, "Birthday", headline)
             .addAction(0, "Snooze 1 hour", actionIntent(ReminderActionReceiver.ACTION_SNOOZE, key))
         NotificationText.giftIdeas(gifts)?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText("$headline\n$it")) }
-        post(key, builder)
+        return post(key, builder)
     }
 
     override fun cancel(key: String) {
-        manager.cancel(key.hashCode())
+        manager.cancel(key, NOTIFICATION_ID)
+        manager.cancel(key.hashCode()) // one posted untagged by an older build
     }
 
     private fun base(channel: String, key: String, title: String, body: String): NotificationCompat.Builder =
@@ -83,27 +84,32 @@ class ReminderNotifier(private val context: Context, private val today: () -> Lo
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(openApp(key))
 
-    private fun post(key: String, builder: NotificationCompat.Builder) {
-        if (!manager.areNotificationsEnabled()) return
-        try {
-            manager.notify(key.hashCode(), builder.build())
+    /** Tagged with its key, so two keys never share a notification. False when not posted. */
+    private fun post(key: String, builder: NotificationCompat.Builder): Boolean {
+        if (!manager.areNotificationsEnabled()) return false
+        return try {
+            manager.notify(key, NOTIFICATION_ID, builder.build())
+            true
         } catch (e: SecurityException) {
             Log.w("Alfred/Reminders", "No permission to post notifications", e)
+            false
         }
     }
 
     private fun openApp(key: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
+            .setData(keyUri(key))
             .putExtra(EXTRA_OPEN_TAB, TAB_REMINDERS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(context, key.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     private fun actionIntent(action: String, key: String): PendingIntent {
         val intent = Intent(context, ReminderActionReceiver::class.java)
             .setAction(action)
+            .setData(keyUri(key))
             .putExtra(ReminderScheduler.EXTRA_KEY, key)
-        return PendingIntent.getBroadcast(context, (action + key).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     companion object {
@@ -113,6 +119,9 @@ class ReminderNotifier(private val context: Context, private val today: () -> Lo
         /** [MainActivity] intent extra naming the tab to open; the Reminders tab honours "reminders". */
         const val EXTRA_OPEN_TAB = "open_tab"
         const val TAB_REMINDERS = "reminders"
+
+        /** Every notification has this id; its tag (the key) tells them apart. */
+        private const val NOTIFICATION_ID = 1
 
         fun createChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)

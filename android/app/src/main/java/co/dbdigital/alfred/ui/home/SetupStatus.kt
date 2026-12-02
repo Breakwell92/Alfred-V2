@@ -47,3 +47,10 @@ fun readNotificationsGranted(context: Context): Boolean =
 fun readExactAlarmsAllowed(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+/**
+ * The notification permission is asked for once by itself, the first time the app opens without
+ * it (API 33+, where it is a runtime permission); after that only the setup row asks.
+ */
+fun shouldAutoAskNotifications(sdkInt: Int, granted: Boolean, askedBefore: Boolean): Boolean =
+    sdkInt >= Build.VERSION_CODES.TIRAMISU && !granted && !askedBefore
