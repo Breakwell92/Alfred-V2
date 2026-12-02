@@ -4,7 +4,7 @@ use rmcp::{schemars, tool, tool_router};
 use serde::Deserialize;
 
 use super::{Alfred, Reply};
-use crate::matching::{Match, find};
+use crate::matching::{Match, find, find_in};
 use crate::store::{self, CreateOutcome, Item, List};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -103,8 +103,9 @@ impl Alfred {
     }
 
     /// Resolves an item. A number indexes the open items in position order (the
-    /// numbering `list_items` shows). Text matches open items first, then falls back
-    /// to ticked-off items when no open item matches.
+    /// numbering `list_items` shows). Text runs each matching step (exact, whole-word
+    /// containment, typo) over open items then ticked-off items before trying the
+    /// next, looser step, so an exact ticked-off "milk" beats open "milk chocolate".
     async fn resolve_item(&self, list: &List, query: &str) -> Result<Item, String> {
         let all = store::open_items(&self.pool, &list.id, true)
             .await
@@ -118,14 +119,11 @@ impl Alfred {
                 .cloned()
                 .ok_or_else(|| format!("{} has no item {n}.", list.name));
         }
-        for pool in [&open, &done] {
-            match find(query, pool, |i| &i.text) {
-                Match::One(i) => return Ok(i.clone()),
-                Match::Ambiguous(hits) => return Err(did_you_mean(&hits, |i: &Item| &i.text)),
-                Match::None => {}
-            }
+        match find_in(query, &[&open, &done], |i| &i.text) {
+            Match::One(i) => Ok(i.clone()),
+            Match::Ambiguous(hits) => Err(did_you_mean(&hits, |i: &Item| &i.text)),
+            Match::None => Err(format!("There's no {query} on {}.", list.name)),
         }
-        Err(format!("There's no {query} on {}.", list.name))
     }
 }
 

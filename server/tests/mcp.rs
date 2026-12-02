@@ -325,24 +325,23 @@ async fn complete_by_number_and_by_text() {
 #[tokio::test]
 async fn ambiguous_item_lists_candidates() {
     let mut c = Client::connect().await;
-    c.ok("create_list", json!({"name": "Shopping"})).await;
-    c.ok("add_item", json!({"list": "Shopping", "text": "milk"}))
-        .await;
-    c.ok("add_item", json!({"list": "Shopping", "text": "oat milk"}))
-        .await;
+    shopping_with(&mut c, &["oat milk", "soy milk"]).await;
     let (text, is_error) = c
-        .call("complete_item", json!({"list": "Shopping", "item": "mil"}))
+        .call("complete_item", json!({"list": "Shopping", "item": "milk"}))
         .await;
     assert!(is_error);
-    assert_eq!(text, "Did you mean: milk, oat milk?");
+    assert_eq!(text, "Did you mean: oat milk, soy milk?");
     assert_eq!(
-        c.ok("complete_item", json!({"list": "Shopping", "item": "milk"}))
-            .await,
-        "Ticked off milk."
+        c.ok(
+            "complete_item",
+            json!({"list": "Shopping", "item": "oat milk"})
+        )
+        .await,
+        "Ticked off oat milk."
     );
     assert_eq!(
         c.ok("list_items", json!({"list": "Shopping"})).await,
-        "Shopping: 1. oat milk"
+        "Shopping: 1. soy milk"
     );
 }
 
@@ -424,6 +423,38 @@ async fn remove_done_item_by_text() {
         .await,
         "Shopping: 1. eggs"
     );
+}
+
+#[tokio::test]
+async fn remove_milk_prefers_exact_done_over_open_containment() {
+    let mut c = Client::connect().await;
+    shopping_with(&mut c, &["milk", "milk chocolate"]).await;
+    c.ok("complete_item", json!({"list": "Shopping", "item": "1"}))
+        .await;
+    assert_eq!(
+        c.ok("remove_item", json!({"list": "Shopping", "item": "milk"}))
+            .await,
+        "Removed milk from Shopping."
+    );
+    assert_eq!(
+        c.ok(
+            "list_items",
+            json!({"list": "Shopping", "include_done": true})
+        )
+        .await,
+        "Shopping: 1. milk chocolate"
+    );
+}
+
+#[tokio::test]
+async fn ham_does_not_match_shampoo_item() {
+    let mut c = Client::connect().await;
+    shopping_with(&mut c, &["shampoo"]).await;
+    let (text, is_error) = c
+        .call("remove_item", json!({"list": "Shopping", "item": "ham"}))
+        .await;
+    assert!(is_error, "{text}");
+    assert_eq!(text, "There's no ham on Shopping.");
 }
 
 #[tokio::test]
