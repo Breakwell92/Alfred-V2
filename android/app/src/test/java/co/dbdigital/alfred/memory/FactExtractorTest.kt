@@ -144,4 +144,17 @@ class FactExtractorTest {
         )
         assertTrue(ExtractionPrompt.SYSTEM.contains("{\"facts\": []}"))
     }
+
+    @Test fun systemPromptSkipsForgottenAndToolSavedFactsAndGivesExampleKeys() {
+        val system = ExtractionPrompt.SYSTEM
+        assertTrue(
+            system.contains(
+                "Skip facts Dan asked Alfred to forget in this conversation, and facts Alfred already confirmed saving with a tool.",
+            ),
+        )
+        for (key in listOf("car_reg", "home_address", "work_address", "partner_name", "shoe_size", "doctor_name")) {
+            assertTrue("missing example key $key", system.contains(key))
+        }
+        assertTrue(system.contains("per-person keys include the person, e.g. kate_shoe_size"))
+    }
 }

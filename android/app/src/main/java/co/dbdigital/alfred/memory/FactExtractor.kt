@@ -123,7 +123,8 @@ object ExtractionPrompt {
         You pick out lasting facts from a conversation between Dan and his assistant, Alfred.
         Return only lasting facts about Dan, or about people he knows, that Dan himself stated: things like a car registration, a shoe size, an allergy, a favourite food, a partner's name.
         Never include requests, reminders, plans for today, questions, or chit-chat. Never include anything only Alfred said.
-        Keys are short snake_case names. Facts about another person include the person in the key, like kate_shoe_size, and give their name in "person".
+        Skip facts Dan asked Alfred to forget in this conversation, and facts Alfred already confirmed saving with a tool.
+        Keys are short snake_case names, such as car_reg, home_address, work_address, partner_name, shoe_size, doctor_name; per-person keys include the person, e.g. kate_shoe_size, and give their name in "person".
         When a fact updates one Dan already has, reuse its existing key exactly.
         When there is nothing worth keeping, return {"facts": []}.
     """.trimIndent()

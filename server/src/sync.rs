@@ -391,6 +391,18 @@ async fn bump_fact(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 /// applies to the surviving fact (value, source and a non-null person; the survivor's pin
 /// and a null person are kept). An edit that renames the key onto another live fact is
 /// ignored and the server row is re-sent.
+const SOURCE_EXTRACTED: &str = "extracted";
+
+/// An extracted push that repeats the live value doesn't turn a fact Dan said into an
+/// extracted one: it keeps the current source (so the push is Unchanged, with no new rev).
+fn kept_source<'a>(pushed_source: &'a str, pushed_value: &str, cur: &'a Fact) -> &'a str {
+    if pushed_source == SOURCE_EXTRACTED && pushed_value == cur.value {
+        &cur.source
+    } else {
+        pushed_source
+    }
+}
+
 pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied> {
     let key = normalise_key(&pushed.key);
     if key.is_empty() {
@@ -462,12 +474,13 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
                 .await?;
             touched = true;
         }
+        let source = kept_source(&pushed.source, &pushed.value, &cur);
         let outcome = upsert_fact(
             tx,
             &key,
             &pushed.value,
             person_id.as_deref(),
-            &pushed.source,
+            source,
             (!redirected).then_some(pushed.pinned),
         )
         .await?;
@@ -498,12 +511,22 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
         insert_fact_row(tx, &row, true).await?;
         return Ok(Applied::Applied);
     }
-    let live: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM facts WHERE key = ? AND deleted_at IS NULL")
-            .bind(&key)
-            .fetch_optional(&mut **tx)
-            .await?;
-    if live.is_some() {
+    let live = sqlx::query("SELECT * FROM facts WHERE key = ? AND deleted_at IS NULL")
+        .bind(&key)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|r| fact_from(&r));
+    if let Some(live) = live {
+        if pushed.source == SOURCE_EXTRACTED && pushed.value == live.value {
+            // Extraction re-found a fact that is already live (often one Alfred just saved by
+            // tool before the phone synced): fold the new row in and leave the live fact alone.
+            let row = Fact {
+                merged_into: Some(live.id),
+                ..row
+            };
+            insert_fact_row(tx, &row, true).await?;
+            return Ok(Applied::Applied);
+        }
         // The live fact keeps its pin: the phone may not have cached it (an extracted fact
         // for a key it had not seen), so its unpinned new row must not unpin it.
         let canon = match upsert_fact(

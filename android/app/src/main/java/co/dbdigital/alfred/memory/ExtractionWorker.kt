@@ -58,7 +58,7 @@ class ExtractionQueue(
 }
 
 /**
- * Processes the pending transcripts oldest first: extract, apply each fact, request a sync,
+ * Processes the pending transcripts oldest first, after a best-effort sync: extract, apply each fact, request a sync,
  * delete the transcript. A failure counts an attempt; the third failure drops the
  * transcript. Without an API key everything waits, untouched, for a later run.
  */
@@ -67,12 +67,16 @@ class ExtractionRunner(
     private val extractor: FactExtractor,
     private val memory: MemoryRepository,
     private val requestSync: suspend () -> Unit,
+    private val syncNow: suspend () -> Unit,
 ) {
     enum class Outcome { Done, Retry }
 
     suspend fun run(): Outcome {
         var retry = false
-        for (row in pending.all()) {
+        val rows = pending.all()
+        if (rows.isEmpty()) return Outcome.Done
+        syncFirst()
+        for (row in rows) {
             try {
                 val (existing, people) = memory.snapshot()
                 apply(row, extractor.extract(row.transcript, existing, people), people)
@@ -88,6 +92,20 @@ class ExtractionRunner(
             }
         }
         return if (retry) Outcome.Retry else Outcome.Done
+    }
+
+    /**
+     * Best effort: pulls what the conversation's own tool calls saved (and pushes local edits)
+     * before the snapshot, so extraction sees them and doesn't race the post-conversation sync.
+     */
+    private suspend fun syncFirst() {
+        try {
+            syncNow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.i(TAG, "Sync before extraction failed (${e::class.simpleName}); extracting anyway")
+        }
     }
 
     /** Records a failed attempt; true when the transcript is kept for another try. */

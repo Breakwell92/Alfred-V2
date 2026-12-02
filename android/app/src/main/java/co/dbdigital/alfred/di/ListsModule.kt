@@ -92,5 +92,6 @@ object ListsModule {
         extractor: FactExtractor,
         memory: MemoryRepository,
         lists: ListsRepository,
-    ): ExtractionRunner = ExtractionRunner(dao, extractor, memory, requestSync = lists::requestSync)
+        engine: SyncEngine,
+    ): ExtractionRunner = ExtractionRunner(dao, extractor, memory, requestSync = lists::requestSync, syncNow = { engine.sync() })
 }

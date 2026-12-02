@@ -700,3 +700,30 @@ async fn later_edit_of_merged_person_applies_to_canonical() {
         .collect();
     assert_eq!(names, ["Katherine", "Tom"]);
 }
+
+#[tokio::test]
+async fn extracted_push_with_same_value_keeps_said() {
+    let (pool, state) = setup().await;
+    // Alfred saved car_reg by tool ("said"); extraction raced the sync and re-found it.
+    let said = put_fact(&pool, "car_reg", "XY34 ZZZ").await;
+    let mut f = fact(F1, "car_reg", "XY34 ZZZ");
+    f["source"] = json!("extracted");
+    let v = push(&state, json!({"since": said.rev, "facts": [f]})).await;
+    // The new row folds into the live fact, which keeps "said" and its rev.
+    assert!(find(&v, "facts", F1)["deleted_at"].is_number());
+    assert_eq!(find(&v, "facts", F1)["merged_into"], said.id.as_str());
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].id, said.id);
+    assert_eq!(live[0].source, "said");
+    assert_eq!(live[0].rev, said.rev);
+    assert!(history(&pool, "car_reg").await.is_empty());
+
+    // Same id, pushed back as extracted with the same value: unchanged.
+    let mut again = fact(&said.id, "car_reg", "XY34 ZZZ");
+    again["source"] = json!("extracted");
+    push(&state, json!({"since": 0, "facts": [again]})).await;
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live[0].source, "said");
+    assert_eq!(live[0].rev, said.rev);
+}

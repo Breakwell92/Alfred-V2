@@ -52,7 +52,7 @@ class ExtractionWorkerTest {
         env = SyncTestEnv(tmp)
         memory = MemoryRepository(env.db.factsDao(), env.db.peopleDao(), env.engine, clock = { env.now })
         extractor = FakeFactExtractor()
-        runner = ExtractionRunner(pending, extractor, memory, requestSync = { syncRequests++ })
+        runner = ExtractionRunner(pending, extractor, memory, requestSync = { syncRequests++ }, syncNow = { env.engine.sync() })
     }
 
     @After fun tearDown() = env.close()
@@ -188,7 +188,7 @@ class ExtractionWorkerTest {
         queue("Dan: second")
         val throwing = ExtractionRunner(pending, extractor, memory, requestSync = {
             if (syncRequests++ == 0) throw IllegalStateException("sync broke")
-        })
+        }, syncNow = {})
         extractor.reply = { t -> listOf(ExtractedFact(if (t.contains("first")) "a" else "b", "1", null)) }
 
         assertEquals(ExtractionRunner.Outcome.Retry, throwing.run())
@@ -208,5 +208,44 @@ class ExtractionWorkerTest {
         queue()
         q.resume()
         assertEquals(1, scheduled)
+    }
+
+    @Test fun syncsBeforeTakingTheSnapshot() = runBlocking {
+        // The conversation saved car_reg by tool; the post-conversation sync hasn't run yet.
+        env.api.handler = { SyncResponse(5, facts = listOf(serverFact("F1", "car_reg", "XY34 ZZZ", 5))) }
+        queue()
+
+        assertEquals(ExtractionRunner.Outcome.Done, runner.run())
+
+        assertEquals("car_reg", extractor.calls.single().second.single().key)
+        assertTrue(env.api.calls.isNotEmpty())
+    }
+
+    @Test fun syncFailureDoesNotBlockExtraction() = runBlocking {
+        queue()
+        extractor.reply = { listOf(ExtractedFact("car_reg", "XY34 ZZZ", null)) }
+        val offline = ExtractionRunner(pending, extractor, memory, requestSync = { syncRequests++ }, syncNow = {
+            throw java.io.IOException("offline")
+        })
+
+        assertEquals(ExtractionRunner.Outcome.Done, offline.run())
+
+        assertEquals("XY34 ZZZ", memory.facts().first().single().value)
+        assertTrue(pending.all().isEmpty())
+    }
+
+    @Test fun cancellationDuringSyncIsRethrown() {
+        runBlocking { queue() }
+        val cancelled = ExtractionRunner(pending, extractor, memory, requestSync = {}, syncNow = {
+            throw kotlinx.coroutines.CancellationException("stopped")
+        })
+        var threw = false
+        try {
+            runBlocking { cancelled.run() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertTrue(extractor.calls.isEmpty())
     }
 }
