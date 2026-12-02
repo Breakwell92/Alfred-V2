@@ -303,6 +303,89 @@ pub async fn delete_list(pool: &SqlitePool, list_id: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Applied {
+    Applied,
+    /// The server row is tombstoned, or the item's list is tombstoned or unknown.
+    IgnoredTombstoned,
+    /// Content matches the server row exactly; no new rev.
+    Unchanged,
+}
+
+/// Applies one phone-pushed item inside the caller's transaction. The client's
+/// `rev`, `created_at` and `updated_at` are ignored; a pushed `deleted_at` only
+/// means "delete" and the server stamps its own time.
+pub async fn apply_pushed_item(tx: &mut Transaction<'_, Sqlite>, item: &Item) -> Result<Applied> {
+    let list_live: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL")
+            .bind(&item.list_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if list_live.is_none() {
+        return Ok(Applied::IgnoredTombstoned);
+    }
+    let existing = sqlx::query("SELECT * FROM items WHERE id = ?")
+        .bind(&item.id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|r| item_from(&r));
+    let want_deleted = item.deleted_at.is_some();
+    if let Some(cur) = existing {
+        if cur.deleted_at.is_some() {
+            return Ok(Applied::IgnoredTombstoned);
+        }
+        let same = cur.list_id == item.list_id
+            && cur.text == item.text
+            && cur.done == item.done
+            && cur.due_date == item.due_date
+            && cur.notes == item.notes
+            && cur.position == item.position
+            && !want_deleted;
+        if same {
+            return Ok(Applied::Unchanged);
+        }
+        let rev = next_rev(tx).await?;
+        let now = now_ms();
+        sqlx::query(
+            "UPDATE items SET list_id = ?, text = ?, done = ?, due_date = ?, notes = ?, position = ?,
+             rev = ?, updated_at = ?, deleted_at = ? WHERE id = ?",
+        )
+        .bind(&item.list_id)
+        .bind(&item.text)
+        .bind(item.done)
+        .bind(&item.due_date)
+        .bind(&item.notes)
+        .bind(item.position)
+        .bind(rev)
+        .bind(now)
+        .bind(want_deleted.then_some(now))
+        .bind(&item.id)
+        .execute(&mut **tx)
+        .await?;
+        return Ok(Applied::Applied);
+    }
+    let rev = next_rev(tx).await?;
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO items (id, list_id, text, done, due_date, notes, position, rev, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&item.id)
+    .bind(&item.list_id)
+    .bind(&item.text)
+    .bind(item.done)
+    .bind(&item.due_date)
+    .bind(&item.notes)
+    .bind(item.position)
+    .bind(rev)
+    .bind(now)
+    .bind(now)
+    .bind(want_deleted.then_some(now))
+    .execute(&mut **tx)
+    .await?;
+    Ok(Applied::Applied)
+}
+
 /// Everything (tombstones included) with rev > since, plus the highest rev returned (or `since`).
 pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<(i64, Vec<List>, Vec<Item>)> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;

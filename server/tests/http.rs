@@ -73,7 +73,7 @@ async fn right_token_passes_auth() {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(res.status(), StatusCode::OK);
 }
 
 #[tokio::test]
