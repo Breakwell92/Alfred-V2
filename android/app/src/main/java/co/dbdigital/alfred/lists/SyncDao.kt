@@ -38,13 +38,20 @@ abstract class SyncDao {
     @Query("SELECT * FROM items WHERE dirty = 1")
     abstract suspend fun dirtyItems(): List<ItemEntity>
 
-    @Query("SELECT * FROM people WHERE dirty = 1")
+    /**
+     * Tombstones first, then by local_version (a per-row edit count, so just a stable order):
+     * the server applies rows in order, so a delete
+     * must land before a new row re-using the same key (or name), or the new row folds into
+     * the old one and the delete removes both.
+     */
+    @Query("SELECT * FROM people WHERE dirty = 1 ORDER BY deleted_at IS NULL, local_version, id")
     protected abstract suspend fun dirtyPeople(): List<PersonEntity>
 
     @Query("SELECT * FROM gift_ideas WHERE dirty = 1")
     protected abstract suspend fun dirtyGiftIdeas(): List<GiftIdeaEntity>
 
-    @Query("SELECT * FROM facts WHERE dirty = 1")
+    /** Tombstones first, then by local_version (see [dirtyPeople]). */
+    @Query("SELECT * FROM facts WHERE dirty = 1 ORDER BY deleted_at IS NULL, local_version, id")
     protected abstract suspend fun dirtyFacts(): List<FactEntity>
 
     @Transaction

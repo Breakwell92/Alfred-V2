@@ -727,3 +727,21 @@ async fn extracted_push_with_same_value_keeps_said() {
     assert_eq!(live[0].source, "said");
     assert_eq!(live[0].rev, said.rev);
 }
+
+#[tokio::test]
+async fn delete_then_recreate_same_key_in_one_push_keeps_new_row() {
+    let (pool, state) = setup().await;
+    let old = put_fact(&pool, "car_reg", "AB12 CDE").await;
+    let mut gone = fact(&old.id, "car_reg", "AB12 CDE");
+    gone["deleted_at"] = json!(5);
+    // The phone pushes tombstones first (SyncDao.dirtyFacts), so the delete lands first.
+    push(
+        &state,
+        json!({"since": old.rev, "facts": [gone, fact(F1, "car_reg", "XY34 ZZZ")]}),
+    )
+    .await;
+    let live = facts::live_facts(&pool).await.unwrap();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].id, F1);
+    assert_eq!(live[0].value, "XY34 ZZZ");
+}
