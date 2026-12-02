@@ -3,6 +3,7 @@ package co.dbdigital.alfred.lists
 import android.util.Log
 import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.reminders.ReminderEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,8 @@ class SyncEngine(
     private val settings: SettingsRepository,
     private val syncState: SyncStateStore,
     private val scheduler: SyncScheduler,
+    /** Runs after every successful sync (the app re-plans reminder alarms from the fresh rows). */
+    private val onSynced: suspend () -> Unit = {},
 ) {
     private val syncLock = Mutex()
     private val _lastSyncFailed = MutableStateFlow(false)
@@ -47,7 +50,21 @@ class SyncEngine(
     }
 
     /** Pushes dirty rows and pulls changes; one sync runs at a time. */
-    suspend fun sync(): SyncResult = syncLock.withLock {
+    suspend fun sync(): SyncResult {
+        val result = syncLocked()
+        if (result == SyncResult.Ok) {
+            try {
+                onSynced()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "After-sync hook failed", e)
+            }
+        }
+        return result
+    }
+
+    private suspend fun syncLocked(): SyncResult = syncLock.withLock {
         val (url, token) = serverConfig() ?: run {
             _lastSyncFailed.value = false
             _lastSyncResult.value = SyncResult.NotConfigured

@@ -27,12 +27,14 @@ import co.dbdigital.alfred.memory.WorkManagerExtractionScheduler
 import co.dbdigital.alfred.people.PeopleRepository
 import co.dbdigital.alfred.reminders.ReminderDao
 import co.dbdigital.alfred.reminders.ReminderRepository
+import co.dbdigital.alfred.reminders.ReminderScheduler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
+import javax.inject.Provider
 import javax.inject.Singleton
 
 @Module
@@ -76,7 +78,9 @@ object ListsModule {
         settings: SettingsRepository,
         syncState: SyncStateStore,
         scheduler: SyncScheduler,
-    ): SyncEngine = SyncEngine(db.syncDao(), api, settings, syncState, scheduler)
+        // Provider: ReminderScheduler depends on repositories that depend on this engine.
+        reminderScheduler: Provider<ReminderScheduler>,
+    ): SyncEngine = SyncEngine(db.syncDao(), api, settings, syncState, scheduler) { reminderScheduler.get().rescheduleAll() }
 
     @Provides @Singleton
     fun listsRepository(dao: ListsDao, engine: SyncEngine): ListsRepository = ListsRepository(dao, engine)

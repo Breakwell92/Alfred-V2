@@ -121,6 +121,61 @@
       "name": "add_person"
     },
     {
+      "description": "Set a reminder for a specific time, optionally repeating (daily, weekly, monthly or yearly) and optionally about a person. Convert spoken times like \"tomorrow at 4pm\" to a local date and time first.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "person": {
+            "default": null,
+            "description": "Who the reminder is about: a name, nickname, or \"my sister\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repeat": {
+            "default": null,
+            "description": "How often it repeats: none, daily, weekly, monthly or yearly. Defaults to none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "What to be reminded of, e.g. \"call the garage\".",
+            "type": "string"
+          },
+          "when": {
+            "description": "Local date and time in Europe/London as YYYY-MM-DDTHH:MM, e.g. 2027-01-05T16:00",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "when"
+        ],
+        "type": "object"
+      },
+      "name": "add_reminder"
+    },
+    {
+      "description": "Cancel a reminder, found by its text. A repeating reminder is cancelled for good, not just once.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "reminder": {
+            "description": "Which reminder, by its text. Near matches are fine.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reminder"
+        ],
+        "type": "object"
+      },
+      "name": "cancel_reminder"
+    },
+    {
       "description": "Tick off an item. item is its number from list_items (e.g. \"2\") or its text.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -268,6 +323,32 @@
       "name": "list_people"
     },
     {
+      "description": "List reminders. Overdue ones come first, then those falling between from and to (local dates, YYYY-MM-DD); the default is today through a week from today.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "from": {
+            "default": null,
+            "description": "First day to show, as YYYY-MM-DD. Defaults to today.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "default": null,
+            "description": "Last day to show, as YYYY-MM-DD. Defaults to a week from today.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_reminders"
+    },
+    {
       "description": "Mark a gift idea as bought. idea is its number from list_gift_ideas (e.g. \"2\") or its text.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -373,6 +454,51 @@
         "type": "object"
       },
       "name": "remove_item"
+    },
+    {
+      "description": "Snooze a reminder, found by its text, for a number of minutes (default 60).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "minutes": {
+            "default": null,
+            "description": "How many minutes to snooze for. Defaults to 60.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reminder": {
+            "description": "Which reminder, by its text. Near matches are fine.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reminder"
+        ],
+        "type": "object"
+      },
+      "name": "snooze_reminder"
+    },
+    {
+      "description": "List birthdays coming up in the next number of days (default 30), with how far away they are, the age they turn when the year is known, and up to three unbought gift ideas.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "days": {
+            "default": null,
+            "description": "How many days ahead to look. Defaults to 30.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "upcoming_birthdays"
     },
     {
       "description": "Change what Alfred knows about a person. Only the fields you pass change; nicknames are replaced as a whole. An empty string clears relationship, birthday or notes (e.g. birthday \"\" removes a wrong birthday).",

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import co.dbdigital.alfred.di.ApplicationScope
+import co.dbdigital.alfred.lists.schedulePeriodicSync
 import co.dbdigital.alfred.memory.ExtractionQueue
 import co.dbdigital.alfred.reminders.ReminderNotifier
 import co.dbdigital.alfred.reminders.ReminderScheduler
@@ -28,6 +29,7 @@ class AlfredApp : Application(), Configuration.Provider {
         super.onCreate()
         ReminderNotifier.createChannels(this)
         reminderScheduler.observe(appScope)
+        schedulePeriodicSync(this)
         // Transcripts saved before the process died, or kept while no API key was set.
         appScope.launch {
             try {

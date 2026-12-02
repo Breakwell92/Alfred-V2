@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.di
 
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.remote.HttpMcpClient
 import co.dbdigital.alfred.remote.McpToolSource
 import dagger.Module
@@ -11,7 +12,9 @@ import okhttp3.OkHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import javax.inject.Provider
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -40,5 +43,11 @@ object RemoteModule {
         http: OkHttpClient,
         settings: SettingsRepository,
         @ApplicationScope scope: CoroutineScope,
-    ): McpToolSource = McpToolSource({ url, token -> HttpMcpClient(url, token, http) }, settings, scope)
+        lists: Provider<ListsRepository>,
+    ): McpToolSource = McpToolSource(
+        { url, token -> HttpMcpClient(url, token, http) },
+        settings,
+        scope,
+        onReminderToolUsed = { scope.launch { lists.get().requestSync() } },
+    )
 }

@@ -56,8 +56,11 @@ class FakeMcpClient(
 fun tool(name: String) = ToolDefinition(name, "remote $name", buildJsonObject { })
 
 class McpToolSourceTest {
-    private fun TestScope.source(settings: SettingsRepository, client: () -> McpClient): McpToolSource =
-        McpToolSource({ _, _ -> client() }, settings, backgroundScope)
+    private fun TestScope.source(
+        settings: SettingsRepository,
+        onReminderToolUsed: () -> Unit = {},
+        client: () -> McpClient,
+    ): McpToolSource = McpToolSource({ _, _ -> client() }, settings, backgroundScope, onReminderToolUsed)
 
     @Test
     fun listsToolsFromClient() = runTest {
@@ -189,5 +192,36 @@ class McpToolSourceTest {
         s.prefetch()
         assertEquals(listOf("ping"), s.awaitTools(4000).map { it.name })
         assertEquals(RemoteStatus.Ok, s.status.value)
+    }
+
+    @Test
+    fun addReminder_success_triggersSync() = runTest {
+        var syncs = 0
+        val s = source(settingsWithServer(), { syncs++ }) { FakeMcpClient() }
+        s.prefetch()
+        s.awaitTools(4000)
+        for (name in listOf("add_reminder", "cancel_reminder", "snooze_reminder")) s.callTool(name, buildJsonObject { })
+        assertEquals(3, syncs)
+    }
+
+    @Test
+    fun addReminder_error_doesNotTriggerSync() = runTest {
+        var syncs = 0
+        val failing = FakeMcpClient(call = { _, _ -> ToolResult(listOf("That time has already passed."), isError = true) })
+        val s = source(settingsWithServer(), { syncs++ }) { failing }
+        s.prefetch()
+        s.awaitTools(4000)
+        s.callTool("add_reminder", buildJsonObject { })
+        assertEquals(0, syncs)
+    }
+
+    @Test
+    fun otherTool_doesNotTriggerReminderSync() = runTest {
+        var syncs = 0
+        val s = source(settingsWithServer(), { syncs++ }) { FakeMcpClient() }
+        s.prefetch()
+        s.awaitTools(4000)
+        for (name in listOf("add_item", "list_reminders", "ping")) s.callTool(name, buildJsonObject { })
+        assertEquals(0, syncs)
     }
 }
