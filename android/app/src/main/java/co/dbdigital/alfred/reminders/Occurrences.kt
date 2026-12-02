@@ -18,7 +18,7 @@ val ALFRED_ZONE: ZoneId = ZoneId.of("Europe/London")
 fun toInstant(local: LocalDateTime): Instant = ZonedDateTime.of(local, ALFRED_ZONE).toInstant()
 
 /**
- * First occurrence strictly after [after], stepping from [dueLocal]; null for "none".
+ * First occurrence strictly after [after] (dueLocal itself if still in the future), stepping from [dueLocal]; null for "none".
  * Monthly and yearly take the day of month (clamped to the month's length) and the
  * time of day from [anchorLocal].
  */
@@ -30,10 +30,10 @@ fun nextOccurrence(
 ): LocalDateTime? {
     if (repeat == "none") return null
     var current = dueLocal
-    while (true) {
+    while (toInstant(current) <= after) {
         current = step(anchorLocal, current, repeat) ?: return null
-        if (toInstant(current) > after) return current
     }
+    return current
 }
 
 private fun step(anchor: LocalDateTime, from: LocalDateTime, repeat: String): LocalDateTime? =

@@ -55,6 +55,13 @@ class OccurrencesTest {
     }
 
     @Test
+    fun future_due_is_returned_unchanged() {
+        val after = toInstant(ldt("2027-06-10T15:00"))
+        val result = nextOccurrence(ldt("2027-06-01T09:00"), ldt("2027-06-11T09:00"), "daily", after)
+        assertEquals(ldt("2027-06-11T09:00"), result)
+    }
+
+    @Test
     fun none_returns_null() {
         assertNull(next("2027-06-07T09:00", "2027-06-07T09:00", "none"))
     }
