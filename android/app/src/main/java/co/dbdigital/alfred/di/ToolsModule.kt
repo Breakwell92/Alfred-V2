@@ -1,9 +1,13 @@
 package co.dbdigital.alfred.di
 
+import co.dbdigital.alfred.assistant.ActivityStarter
+import co.dbdigital.alfred.assistant.SessionActivityStarter
 import co.dbdigital.alfred.tools.ConfirmationHandler
 import co.dbdigital.alfred.tools.LocalTool
 import co.dbdigital.alfred.tools.LocalToolSource
 import co.dbdigital.alfred.tools.ToolRegistry
+import co.dbdigital.alfred.tools.local.alarm.SetAlarmTool
+import co.dbdigital.alfred.tools.local.alarm.ShowAlarmsTool
 import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
 import dagger.Binds
 import dagger.Module
@@ -19,6 +23,15 @@ import javax.inject.Singleton
 abstract class ToolsBindingsModule {
     @Binds @IntoSet
     abstract fun getCurrentTime(tool: GetCurrentTimeTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun setAlarm(tool: SetAlarmTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun showAlarms(tool: ShowAlarmsTool): LocalTool
+
+    @Binds
+    abstract fun activityStarter(impl: SessionActivityStarter): ActivityStarter
 }
 
 @Module
