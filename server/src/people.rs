@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 
-use crate::matching::{Match, find_in, key as name_key, normalise};
+use crate::matching::{Match, find_in, normalise};
 use crate::store::{new_id, next_rev, now_ms};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -56,6 +56,31 @@ pub struct PersonPatch {
     pub nicknames: Option<Vec<String>>,
     pub birthday: Option<String>,
     pub notes: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum UpdateOutcome {
+    Updated(Person),
+    /// Another live person already has the new name.
+    Clash(Person),
+}
+
+/// Name key for people: lowercase, punctuation dropped, spaces collapsed. Unlike
+/// `matching::key` it keeps a trailing "list" ("Kate List" is not "Kate").
+pub fn person_key(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .filter_map(|c| {
+            if c.is_alphanumeric() {
+                Some(c.to_lowercase().collect::<String>())
+            } else if c.is_whitespace() {
+                Some(" ".to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[derive(Debug, PartialEq)]
@@ -144,6 +169,20 @@ pub fn resolve_person<'a>(query: &str, people: &'a [Person]) -> Match<&'a Person
             })
         })
         .collect();
+    // Exact matches first, with the people key (which keeps a trailing "list").
+    let exact = person_key(q);
+    if !exact.is_empty() {
+        for pool in [&names, &nicks] {
+            let m = unique_people(
+                pool.iter()
+                    .filter(|l| person_key(l.text) == exact)
+                    .map(|l| l.person),
+            );
+            if !matches!(m, Match::None) {
+                return m;
+            }
+        }
+    }
     match find_in(q, &[&names, &nicks], |l| l.text) {
         Match::One(l) => return Match::One(l.person),
         Match::Ambiguous(hits) => return unique_people(hits.into_iter().map(|l| l.person)),
@@ -267,11 +306,11 @@ pub async fn add_person(pool: &SqlitePool, new: NewPerson) -> Result<AddOutcome>
         None => None,
     };
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let k = name_key(&name);
+    let k = person_key(&name);
     if let Some(existing) = live_person_rows(&mut tx)
         .await?
         .into_iter()
-        .find(|p| name_key(&p.name) == k)
+        .find(|p| person_key(&p.name) == k)
     {
         return Ok(AddOutcome::Exists(existing));
     }
@@ -296,7 +335,11 @@ pub async fn add_person(pool: &SqlitePool, new: NewPerson) -> Result<AddOutcome>
     Ok(AddOutcome::Added(person))
 }
 
-pub async fn update_person(pool: &SqlitePool, id: &str, patch: PersonPatch) -> Result<Person> {
+pub async fn update_person(
+    pool: &SqlitePool,
+    id: &str,
+    patch: PersonPatch,
+) -> Result<UpdateOutcome> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query("SELECT * FROM people WHERE id = ? AND deleted_at IS NULL")
         .bind(id)
@@ -308,6 +351,14 @@ pub async fn update_person(pool: &SqlitePool, id: &str, patch: PersonPatch) -> R
         let name = name.trim();
         if name.is_empty() {
             return Err(anyhow!("A person needs a name."));
+        }
+        let k = person_key(name);
+        if let Some(other) = live_person_rows(&mut tx)
+            .await?
+            .into_iter()
+            .find(|o| o.id != p.id && person_key(&o.name) == k)
+        {
+            return Ok(UpdateOutcome::Clash(other));
         }
         p.name = name.to_string();
     }
@@ -339,7 +390,7 @@ pub async fn update_person(pool: &SqlitePool, id: &str, patch: PersonPatch) -> R
     p.updated_at = now_ms();
     write_person(&mut tx, &p).await?;
     tx.commit().await?;
-    Ok(p)
+    Ok(UpdateOutcome::Updated(p))
 }
 
 pub async fn live_people(pool: &SqlitePool) -> Result<Vec<Person>> {
@@ -624,7 +675,9 @@ mod tests {
             relationship: Some("sister".into()),
             ..Default::default()
         };
-        let p = update_person(&pool, &kate.id, patch).await.unwrap();
+        let UpdateOutcome::Updated(p) = update_person(&pool, &kate.id, patch).await.unwrap() else {
+            panic!("clash")
+        };
         assert_eq!(
             (p.birthday_month, p.birthday_day, p.birthday_year),
             (None, None, None)
@@ -717,5 +770,42 @@ mod tests {
         assert_eq!(gift_ideas(&pool, &sam.id, false).await.unwrap().len(), 1);
         assert_eq!(live_people(&pool).await.unwrap().len(), 1);
         assert!(delete_person(&pool, &kate.id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn update_person_rename_clash_rejected_in_store() {
+        let pool = open_memory_db().await.unwrap();
+        let kate = added(&pool, new("Kate")).await;
+        let sam = added(&pool, new("Sam")).await;
+        let patch = PersonPatch {
+            name: Some(" kate ".into()),
+            ..Default::default()
+        };
+        match update_person(&pool, &sam.id, patch).await.unwrap() {
+            UpdateOutcome::Clash(p) => assert_eq!(p.id, kate.id),
+            _ => panic!("expected clash"),
+        }
+        let live = live_people(&pool).await.unwrap();
+        assert_eq!(live[1], sam, "nothing written on clash");
+        // Renaming to its own name is fine.
+        let same = PersonPatch {
+            name: Some("SAM".into()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            update_person(&pool, &sam.id, same).await.unwrap(),
+            UpdateOutcome::Updated(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn kate_list_does_not_clash_with_kate() {
+        let pool = open_memory_db().await.unwrap();
+        let kate = added(&pool, new("Kate")).await;
+        let kl = added(&pool, new("Kate List")).await;
+        assert_ne!(kate.id, kl.id);
+        let people = live_people(&pool).await.unwrap();
+        assert!(matches!(resolve_person("Kate List", &people), Match::One(p) if p.id == kl.id));
+        assert!(matches!(resolve_person("kate", &people), Match::One(p) if p.id == kate.id));
     }
 }

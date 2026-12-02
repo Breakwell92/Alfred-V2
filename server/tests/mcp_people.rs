@@ -211,7 +211,7 @@ async fn gift_idea_add_list_mark_bought() {
         )
         .await;
     assert!(err);
-    assert_eq!(text, "There's no a boat on Kate's gift ideas.");
+    assert_eq!(text, "I can't find a boat in Kate's gift ideas.");
     let (_, err) = c
         .call("add_gift_idea", json!({"person": "Kate", "idea": " "}))
         .await;

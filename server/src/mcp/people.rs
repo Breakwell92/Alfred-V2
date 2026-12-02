@@ -4,10 +4,10 @@ use serde::Deserialize;
 
 use super::lists::{did_you_mean, internal};
 use super::{Alfred, Reply};
-use crate::matching::{Match, find_in, key as name_key};
+use crate::matching::{Match, find_in};
 use crate::people::{
-    self, AddOutcome, GiftIdea, NewPerson, Person, PersonPatch, parse_birthday, person_birthday,
-    resolve_person,
+    self, AddOutcome, GiftIdea, NewPerson, Person, PersonPatch, UpdateOutcome, parse_birthday,
+    person_birthday, resolve_person,
 };
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -134,7 +134,7 @@ impl Alfred {
             Match::One(g) => Ok(g.clone()),
             Match::Ambiguous(hits) => Err(did_you_mean(&hits, |g: &GiftIdea| &g.idea)),
             Match::None => Err(format!(
-                "There's no {query} on {}'s gift ideas.",
+                "I can't find {query} in {}'s gift ideas.",
                 person.name
             )),
         }
@@ -196,17 +196,6 @@ impl Alfred {
         }
         validate_birthday(args.birthday.as_deref())?;
         let person = self.resolve_person(&args.person).await?;
-        if let Some(name) = args.name.as_deref() {
-            let k = name_key(name);
-            let clash = self
-                .all_people()
-                .await?
-                .into_iter()
-                .find(|p| p.id != person.id && name_key(&p.name) == k);
-            if let Some(other) = clash {
-                return Err(format!("You already have {}.", other.name));
-            }
-        }
         let patch = PersonPatch {
             name: args.name,
             relationship: args.relationship,
@@ -214,10 +203,13 @@ impl Alfred {
             birthday: args.birthday,
             notes: args.notes,
         };
-        let updated = people::update_person(&self.pool, &person.id, patch)
+        match people::update_person(&self.pool, &person.id, patch)
             .await
-            .map_err(internal)?;
-        Ok(format!("Updated {}.", updated.name))
+            .map_err(internal)?
+        {
+            UpdateOutcome::Updated(p) => Ok(format!("Updated {}.", p.name)),
+            UpdateOutcome::Clash(other) => Err(format!("You already have {}.", other.name)),
+        }
     }
 
     #[tool(
