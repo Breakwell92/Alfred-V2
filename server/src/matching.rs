@@ -1,22 +1,35 @@
 //! Fuzzy name matching shared by list and item lookups.
 
-/// Lowercase, strip punctuation, drop the filler word "list(s)", collapse whitespace.
+/// Lowercase, drop punctuation, collapse whitespace, strip one trailing "list"/"lists" word.
 pub fn normalise(s: &str) -> String {
     let cleaned: String = s
         .chars()
-        .map(|c| {
+        .filter_map(|c| {
             if c.is_alphanumeric() {
-                c.to_lowercase().collect::<String>()
+                Some(c.to_lowercase().collect::<String>())
+            } else if c.is_whitespace() {
+                Some(" ".to_string())
             } else {
-                " ".to_string()
+                None
             }
         })
         .collect();
-    cleaned
-        .split_whitespace()
-        .filter(|w| *w != "list" && *w != "lists")
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
+    if matches!(words.last(), Some(&"list") | Some(&"lists")) {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+/// Matching/uniqueness key: the normalised form, or trimmed lowercase if that is empty
+/// (so a list literally named "List" is still findable).
+pub fn key(s: &str) -> String {
+    let n = normalise(s);
+    if n.is_empty() {
+        s.trim().to_lowercase()
+    } else {
+        n
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -37,20 +50,20 @@ fn pick<T>(mut hits: Vec<T>) -> Option<Match<T>> {
 /// Steps in order: exact normalised match, containment either way, Levenshtein <= 2.
 /// More than one hit at the first step that hits is `Ambiguous`.
 pub fn find<'a, T>(query: &str, candidates: &'a [T], name: impl Fn(&T) -> &str) -> Match<&'a T> {
-    let q = normalise(query);
+    let q = key(query);
     if q.is_empty() {
         return Match::None;
     }
     let normed: Vec<(&T, String)> = candidates
         .iter()
-        .map(|c| (c, normalise(name(c))))
+        .map(|c| (c, key(name(c))))
         .filter(|(_, n)| !n.is_empty())
         .collect();
 
     let steps: [&dyn Fn(&str) -> bool; 3] = [
         &|n| n == q,
         &|n| n.contains(q.as_str()) || q.contains(n),
-        &|n| strsim::levenshtein(n, &q) <= 2,
+        &|n| n.chars().count() >= 5 && q.chars().count() >= 5 && strsim::levenshtein(n, &q) <= 2,
     ];
     for step in steps {
         let hits: Vec<&T> = normed
@@ -104,6 +117,31 @@ mod tests {
         let c = s(&["Shopping list", "To-do"]);
         assert_eq!(find("", &c, |x| x), Match::None);
         assert_eq!(find("list", &c, |x| x), Match::None);
+    }
+
+    #[test]
+    fn todo_matches_to_dash_do() {
+        assert_eq!(normalise("To-do"), "todo");
+        assert_eq!(normalise("Dan's"), "dans");
+        let c = s(&["To-do"]);
+        assert_eq!(find("todo", &c, |x| x), Match::One(&"To-do"));
+    }
+
+    #[test]
+    fn list_of_films_keeps_leading_list() {
+        assert_eq!(normalise("List of films"), "list of films");
+    }
+
+    #[test]
+    fn list_named_list_is_findable() {
+        let c = s(&["List", "To-do"]);
+        assert_eq!(find("list", &c, |x| x), Match::One(&"List"));
+    }
+
+    #[test]
+    fn short_words_do_not_fuzzy_match() {
+        let c = s(&["figs"]);
+        assert_eq!(find("eggs", &c, |x| x), Match::None);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction, sqlite::SqliteRow};
 
-use crate::matching::normalise;
+use crate::matching::key as name_key;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct List {
@@ -85,16 +85,6 @@ fn item_from(r: &SqliteRow) -> Item {
     }
 }
 
-/// Uniqueness key: normalised name, falling back to trimmed lowercase when normalising empties it.
-fn name_key(name: &str) -> String {
-    let n = normalise(name);
-    if n.is_empty() {
-        name.trim().to_lowercase()
-    } else {
-        n
-    }
-}
-
 async fn live_list_rows(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<List>> {
     let rows = sqlx::query("SELECT * FROM lists WHERE deleted_at IS NULL ORDER BY created_at, id")
         .fetch_all(&mut **tx)
@@ -107,7 +97,7 @@ pub async fn create_list(pool: &SqlitePool, name: &str) -> Result<CreateOutcome>
     if name.is_empty() {
         return Err(anyhow!("list name must not be empty"));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let key = name_key(name);
     if let Some(existing) = live_list_rows(&mut tx)
         .await?
@@ -162,7 +152,7 @@ pub async fn add_item(
     due_date: Option<&str>,
     notes: Option<&str>,
 ) -> Result<Item> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let live: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL")
             .bind(list_id)
@@ -223,7 +213,7 @@ pub async fn open_items(pool: &SqlitePool, list_id: &str, include_done: bool) ->
 }
 
 pub async fn set_done(pool: &SqlitePool, item_id: &str, done: bool) -> Result<Item> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let rev = {
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM items WHERE id = ? AND deleted_at IS NULL")
@@ -251,7 +241,7 @@ pub async fn set_done(pool: &SqlitePool, item_id: &str, done: bool) -> Result<It
 }
 
 pub async fn delete_item(pool: &SqlitePool, item_id: &str) -> Result<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM items WHERE id = ? AND deleted_at IS NULL")
             .bind(item_id)
@@ -275,7 +265,7 @@ pub async fn delete_item(pool: &SqlitePool, item_id: &str) -> Result<()> {
 
 /// Tombstones the list and every live item in it; each row gets its own rev.
 pub async fn delete_list(pool: &SqlitePool, list_id: &str) -> Result<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL")
             .bind(list_id)
@@ -313,20 +303,17 @@ pub async fn delete_list(pool: &SqlitePool, list_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Everything (tombstones included) with rev > since, plus the current max rev.
+/// Everything (tombstones included) with rev > since, plus the highest rev returned (or `since`).
 pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<(i64, Vec<List>, Vec<Item>)> {
-    let mut tx = pool.begin().await?;
-    let max: i64 = sqlx::query_scalar("SELECT value FROM meta WHERE key = 'rev'")
-        .fetch_one(&mut *tx)
-        .await?;
-    let lists = sqlx::query("SELECT * FROM lists WHERE rev > ? ORDER BY rev")
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let lists: Vec<List> = sqlx::query("SELECT * FROM lists WHERE rev > ? ORDER BY rev")
         .bind(since)
         .fetch_all(&mut *tx)
         .await?
         .iter()
         .map(list_from)
         .collect();
-    let items = sqlx::query("SELECT * FROM items WHERE rev > ? ORDER BY rev")
+    let items: Vec<Item> = sqlx::query("SELECT * FROM items WHERE rev > ? ORDER BY rev")
         .bind(since)
         .fetch_all(&mut *tx)
         .await?
@@ -334,6 +321,12 @@ pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<(i64, Vec<Li
         .map(item_from)
         .collect();
     tx.commit().await?;
+    let max = lists
+        .iter()
+        .map(|l: &List| l.rev)
+        .chain(items.iter().map(|i: &Item| i.rev))
+        .max()
+        .unwrap_or(since);
     Ok((max, lists, items))
 }
 
@@ -407,6 +400,53 @@ mod tests {
         let (_, _, items) = changes_since(&pool, l.rev).await.unwrap();
         assert_eq!(items.len(), 1);
         assert!(items[0].deleted_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn create_list_todo_exists_when_to_do_live() {
+        let pool = open_memory_db().await.unwrap();
+        created(&pool, "To-do").await;
+        assert!(matches!(
+            create_list(&pool, "Todo").await.unwrap(),
+            CreateOutcome::Exists(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn changes_since_returns_since_when_nothing_new() {
+        let pool = open_memory_db().await.unwrap();
+        let l = created(&pool, "Todo").await;
+        let (max, lists, items) = changes_since(&pool, l.rev).await.unwrap();
+        assert_eq!(max, l.rev);
+        assert!(lists.is_empty() && items.is_empty());
+        let (max, ..) = changes_since(&pool, 99).await.unwrap();
+        assert_eq!(max, 99);
+    }
+
+    #[tokio::test]
+    async fn concurrent_writes_on_file_pool_all_succeed() {
+        let path = std::env::temp_dir().join(format!("alfred-test-{}.db", new_id()));
+        let pool = crate::open_db(&path).await.unwrap();
+        let l = created(&pool, "Todo").await;
+        let mut handles = Vec::new();
+        for n in 0..10 {
+            let pool = pool.clone();
+            let lid = l.id.clone();
+            handles.push(tokio::spawn(async move {
+                add_item(&pool, &lid, &format!("item {n}"), None, None).await
+            }));
+        }
+        let mut revs = Vec::new();
+        for h in handles {
+            revs.push(h.await.unwrap().unwrap().rev);
+        }
+        revs.sort();
+        revs.dedup();
+        assert_eq!(revs.len(), 10);
+        pool.close().await;
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
     }
 
     #[tokio::test]
