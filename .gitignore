@@ -11,3 +11,5 @@ captures/
 .cxx/
 .superpowers/
 .claude/worktrees/
+*.jks
+*.keystore
