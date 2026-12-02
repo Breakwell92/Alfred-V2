@@ -90,8 +90,30 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
             }
         }
 
+        VoicePicker(vm, s.voiceName)
+
         CalendarPicker(vm, s.defaultCalendarId)
     }
+}
+
+@Composable
+private fun VoicePicker(vm: SettingsViewModel, selected: String?) {
+    LaunchedEffect(Unit) { vm.loadVoices() }
+    val voices by vm.voices.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val label = voices?.firstOrNull { it.name == selected }?.label ?: "Phone default"
+    Text("Alfred's voice")
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Phone default") }, onClick = { vm.chooseVoice(null); open = false })
+            voices.orEmpty().forEach { v ->
+                DropdownMenuItem(text = { Text(v.label) }, onClick = { vm.chooseVoice(v.name); open = false })
+            }
+        }
+    }
+    if (voices?.isEmpty() == true) Text("No UK voices found. Check the phone's text-to-speech settings.")
+    else Text("Picking a voice plays a sample.")
 }
 
 @Composable

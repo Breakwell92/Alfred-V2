@@ -42,6 +42,14 @@ class SettingsRepositoryTest {
         assertEquals(AlfredSettings(null, "claude-opus-5-5", Effort.LOW, null), repo.current())
     }
 
+    @Test fun voiceDefaultsToEngineChoiceAndRoundTrips() = runBlocking {
+        assertNull(repo.current().voiceName)
+        repo.setVoiceName("en-gb-x-rjs-local")
+        assertEquals("en-gb-x-rjs-local", repo.current().voiceName)
+        repo.setVoiceName(null)
+        assertNull(repo.current().voiceName)
+    }
+
     @Test fun apiKeyStoredEncrypted() = runBlocking {
         repo.setApiKey("sk-test")
         val raw = dataStore.data.first()[stringPreferencesKey("api_key")]

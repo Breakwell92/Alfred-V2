@@ -3,7 +3,9 @@ package co.dbdigital.alfred.speech
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
+import co.dbdigital.alfred.data.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import java.util.UUID
@@ -25,18 +27,43 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Singleton
 class AndroidSpeechOutput @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val settings: SettingsRepository,
 ) : SpeechOutput {
     /** Completes with the ready engine, or null if it failed to initialise. Main thread only. */
     private var ready: CompletableDeferred<TextToSpeech?>? = null
     private var tts: TextToSpeech? = null
+    /** Voice currently set on the engine; null means the default UK voice. Main thread only. */
+    private var appliedVoice: String? = null
     private val pending = ConcurrentHashMap<String, CancellableContinuation<Unit>>()
 
-    override suspend fun speak(text: String) = withContext(Dispatchers.Main.immediate) {
+    override suspend fun speak(text: String) = speakWith(text, settings.current().voiceName)
+
+    /** Plays a short sample in [voiceName] (null = engine default) for the Settings picker. */
+    suspend fun preview(voiceName: String?) = speakWith(PREVIEW_TEXT, voiceName)
+
+    /** The engine's installed and downloadable UK English voices. Empty if TTS is unavailable. */
+    suspend fun voices(): List<VoiceOption> = withContext(Dispatchers.Main.immediate) {
+        val engine = withTimeoutOrNull(INIT_TIMEOUT_MS) { engine().await() }
+            ?: return@withContext emptyList()
+        val raw = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+            .filter { it.locale.language == "en" && it.locale.country == "GB" }
+            .map {
+                RawVoice(
+                    name = it.name,
+                    networkRequired = it.isNetworkConnectionRequired,
+                    notInstalled = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in it.features.orEmpty(),
+                )
+            }
+        voiceOptions(raw)
+    }
+
+    private suspend fun speakWith(text: String, voiceName: String?) = withContext(Dispatchers.Main.immediate) {
         val engine = withTimeoutOrNull(INIT_TIMEOUT_MS) { engine().await() }
         if (engine == null) {
             Log.w(TAG, "Text-to-speech unavailable; not speaking")
             return@withContext
         }
+        applyVoice(engine, voiceName)
         val id = UUID.randomUUID().toString()
         suspendCancellableCoroutine { cont ->
             pending[id] = cont
@@ -90,6 +117,21 @@ class AndroidSpeechOutput @Inject constructor(
         })
     }
 
+    /** Selects [voiceName] if the engine has it; otherwise falls back to the default UK voice. */
+    private fun applyVoice(engine: TextToSpeech, voiceName: String?) {
+        if (voiceName == appliedVoice) return
+        val voice: Voice? = voiceName?.let { name ->
+            runCatching { engine.voices?.firstOrNull { it.name == name } }.getOrNull()
+        }
+        if (voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS) {
+            appliedVoice = voiceName
+        } else {
+            if (voiceName != null) Log.w(TAG, "Voice $voiceName unavailable; using default UK voice")
+            engine.language = Locale.UK
+            appliedVoice = null
+        }
+    }
+
     private fun finish(utteranceId: String?) {
         val cont = utteranceId?.let { pending.remove(it) } ?: return
         if (cont.isActive) cont.resume(Unit)
@@ -98,5 +140,6 @@ class AndroidSpeechOutput @Inject constructor(
     private companion object {
         const val TAG = "Alfred/Speech"
         const val INIT_TIMEOUT_MS = 5_000L
+        const val PREVIEW_TEXT = "Hello Dan. This is how I sound."
     }
 }
