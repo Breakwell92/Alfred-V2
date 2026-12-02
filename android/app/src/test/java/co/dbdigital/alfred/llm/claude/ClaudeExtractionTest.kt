@@ -27,7 +27,8 @@ class ClaudeExtractionTest {
             ClaudeExtraction.buildParams("rules", "facts and transcript")._body(),
         )
         assertEquals("claude-haiku-5-5", json["model"].asText())
-        assertEquals(1024, json["max_tokens"].asInt())
+        assertEquals(4096, json["max_tokens"].asInt())
+        assertEquals("low", json["output_config"]["effort"].asText())
         assertFalse(json.has("temperature"))
         assertFalse(json.has("thinking"))
         assertEquals("rules", json["system"].asText())

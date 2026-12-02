@@ -47,14 +47,19 @@ class ExtractionQueue(
         scheduler.enqueue()
     }
 
+    /** Schedules the worker when transcripts are waiting (app start, or after an API key is saved). */
+    suspend fun resume() {
+        if (pending.all().isNotEmpty()) scheduler.enqueue()
+    }
+
     companion object {
         const val MAX_PENDING = 20
     }
 }
 
 /**
- * Processes the pending transcripts oldest first: extract, apply each fact, delete the
- * transcript, request a sync. A failure counts an attempt; the third failure drops the
+ * Processes the pending transcripts oldest first: extract, apply each fact, request a sync,
+ * delete the transcript. A failure counts an attempt; the third failure drops the
  * transcript. Without an API key everything waits, untouched, for a later run.
  */
 class ExtractionRunner(
@@ -68,19 +73,19 @@ class ExtractionRunner(
     suspend fun run(): Outcome {
         var retry = false
         for (row in pending.all()) {
-            val (existing, people) = memory.snapshot()
-            val facts = try {
-                extractor.extract(row.transcript, existing, people)
+            try {
+                val (existing, people) = memory.snapshot()
+                apply(row, extractor.extract(row.transcript, existing, people), people)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LlmError.MissingApiKey) {
-                Log.i(TAG, "No API key yet; ${pending.all().size} transcript(s) wait for extraction")
+                Log.i(TAG, "No API key yet; transcripts wait for extraction")
                 return Outcome.Done
             } catch (e: Exception) {
+                // Any failure for this row (the call, the reply, or writing it) counts against
+                // this row only, so one bad transcript can't block the rest.
                 if (failed(row, e)) retry = true
-                continue
             }
-            apply(row, facts, people)
         }
         return if (retry) Outcome.Retry else Outcome.Done
     }
@@ -116,8 +121,10 @@ class ExtractionRunner(
             }
             if (outcome != ExtractOutcome.Unchanged) changed += "${normaliseKey(fact.key)} (${outcome.name.lowercase()})"
         }
-        pending.delete(row.id)
         requestSync()
+        // Deleted last: if anything above throws, the row stays and the attempt is counted
+        // (re-applying the same facts later changes nothing).
+        pending.delete(row.id)
         Log.i(TAG, if (changed.isEmpty()) "Extraction found nothing new" else "Extracted: ${changed.joinToString()}")
     }
 

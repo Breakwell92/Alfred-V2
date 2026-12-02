@@ -182,4 +182,31 @@ class ExtractionWorkerTest {
         assertEquals("Dan: note 21\nAlfred: ok", rows.last().transcript)
         assertEquals(22, scheduled)
     }
+
+    @Test fun rowThatThrowsDuringApplyCountsAttemptAndDoesNotBlockLaterRows() = runBlocking {
+        queue("Dan: first")
+        queue("Dan: second")
+        val throwing = ExtractionRunner(pending, extractor, memory, requestSync = {
+            if (syncRequests++ == 0) throw IllegalStateException("sync broke")
+        })
+        extractor.reply = { t -> listOf(ExtractedFact(if (t.contains("first")) "a" else "b", "1", null)) }
+
+        assertEquals(ExtractionRunner.Outcome.Retry, throwing.run())
+
+        val left = pending.all().single()
+        assertEquals("Dan: first", left.transcript)
+        assertEquals(1, left.attempts)
+        assertEquals(2, extractor.calls.size)
+        assertTrue(memory.facts().first().any { it.key == "b" })
+    }
+
+    @Test fun resumeSchedulesOnlyWhenTranscriptsWait() = runBlocking {
+        val q = queueOf()
+        q.resume()
+        assertEquals(0, scheduled)
+
+        queue()
+        q.resume()
+        assertEquals(1, scheduled)
+    }
 }

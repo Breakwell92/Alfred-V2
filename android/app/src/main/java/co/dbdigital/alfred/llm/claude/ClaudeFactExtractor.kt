@@ -25,7 +25,7 @@ import javax.inject.Singleton
 /** The extraction request and reply, kept pure for tests. */
 object ClaudeExtraction {
     const val MODEL = "claude-haiku-5-5"
-    const val MAX_TOKENS = 1024L
+    const val MAX_TOKENS = 4096L
 
     private val mapper = jsonMapper()
 
@@ -40,13 +40,16 @@ object ClaudeExtraction {
         JsonOutputFormat.Schema::class.java,
     )
 
-    /** Default thinking and no temperature; the reply is constrained to `{ facts: [{ key, value, person? }] }`. */
+    /**
+     * Low effort keeps Haiku's default (adaptive) thinking short, since thinking counts toward
+     * [MAX_TOKENS]; no temperature. The reply is constrained to `{ facts: [{ key, value, person? }] }`.
+     */
     fun buildParams(system: String, user: String): MessageCreateParams = MessageCreateParams.builder()
         .model(MODEL)
         .maxTokens(MAX_TOKENS)
         .system(system)
         .addUserMessage(user)
-        .outputConfig(OutputConfig.builder().format(JsonOutputFormat.of(schema)).build())
+        .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).format(JsonOutputFormat.of(schema)).build())
         .build()
 
     /** The reply's text, checking the stop reason first: a refusal or a cut-off reply is a failed attempt. */
