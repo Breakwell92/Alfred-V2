@@ -32,9 +32,28 @@ pub struct ForgetArgs {
     pub key: String,
 }
 
-/// "your car reg" from "car_reg".
-fn your(key: &str) -> String {
-    format!("your {}", key.replace('_', " "))
+/// "your car reg" from "car_reg"; "kate shoe size" (no "your") when the fact is about
+/// someone else.
+fn label(key: &str, about_other: bool) -> String {
+    let words = key.replace('_', " ");
+    if about_other {
+        words
+    } else {
+        format!("your {words}")
+    }
+}
+
+impl Alfred {
+    /// True when the key starts with a known person's name (e.g. `kate_shoe_size`).
+    async fn key_names_person(&self, key: &str) -> bool {
+        let Ok(all) = self.all_people().await else {
+            return false;
+        };
+        all.iter().any(|p| {
+            let n = normalise_key(&p.name);
+            !n.is_empty() && key.starts_with(&format!("{n}_"))
+        })
+    }
 }
 
 #[tool_router(router = facts_router, vis = "pub(super)")]
@@ -71,12 +90,19 @@ impl Alfred {
         .await
         .map_err(internal)?;
         tx.commit().await.map_err(|e| internal(e.into()))?;
-        Ok(match outcome {
-            UpsertOutcome::Created(_) => format!("I'll remember {}.", your(&key)),
-            UpsertOutcome::Updated(_) => format!("Updated {}.", your(&key)),
-            UpsertOutcome::Unchanged(f) => {
-                format!("I already have {} as {}.", your(&key), f.value)
+        let fact = match &outcome {
+            UpsertOutcome::Created(f) | UpsertOutcome::Updated(f) | UpsertOutcome::Unchanged(f) => {
+                f
             }
+        };
+        let name = label(
+            &key,
+            fact.person_id.is_some() || self.key_names_person(&key).await,
+        );
+        Ok(match &outcome {
+            UpsertOutcome::Created(_) => format!("I'll remember {name}."),
+            UpsertOutcome::Updated(_) => format!("Updated {name}."),
+            UpsertOutcome::Unchanged(f) => format!("I already have {name} as {}.", f.value),
         })
     }
 
@@ -112,13 +138,19 @@ impl Alfred {
         if key.is_empty() {
             return Err("I need a name for that fact.".to_string());
         }
+        let linked = facts::live_facts(&self.pool)
+            .await
+            .map_err(internal)?
+            .iter()
+            .any(|f| f.key == key && f.person_id.is_some());
+        let name = label(&key, linked || self.key_names_person(&key).await);
         if facts::forget_fact(&self.pool, &key)
             .await
             .map_err(internal)?
         {
-            Ok(format!("Forgotten {}.", your(&key)))
+            Ok(format!("Forgotten {name}."))
         } else {
-            Err(format!("I don't have {} remembered.", your(&key)))
+            Err(format!("I don't have {name} remembered."))
         }
     }
 

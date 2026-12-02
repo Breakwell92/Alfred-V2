@@ -98,7 +98,7 @@ fn the_idea(idea: &str) -> String {
 }
 
 impl Alfred {
-    async fn all_people(&self) -> Result<Vec<Person>, String> {
+    pub(super) async fn all_people(&self) -> Result<Vec<Person>, String> {
         people::live_people(&self.pool).await.map_err(internal)
     }
 

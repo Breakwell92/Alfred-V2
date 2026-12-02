@@ -151,7 +151,19 @@ async fn remember_with_person_links() {
             json!({"key": "kate_shoe_size", "value": "6", "person": "my sister", "pinned": true})
         )
         .await,
-        "I'll remember your kate shoe size."
+        "I'll remember kate shoe size."
+    );
+    assert_eq!(
+        c.ok(
+            "remember_fact",
+            json!({"key": "Kate's shoe size", "value": "7"})
+        )
+        .await,
+        "Updated kate shoe size."
+    );
+    assert_eq!(
+        c.ok("forget_fact", json!({"key": "kate shoe size"})).await,
+        "Forgotten kate shoe size."
     );
     let (text, err) = c
         .call(

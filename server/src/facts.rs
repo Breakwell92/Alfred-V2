@@ -53,7 +53,7 @@ pub enum UpsertOutcome {
 /// snake_case key: lowercase, runs of non-alphanumerics become one `_`, ends trimmed.
 pub fn normalise_key(s: &str) -> String {
     let mut out = String::new();
-    for c in s.chars() {
+    for c in strip_possessives(s).chars() {
         if c.is_alphanumeric() {
             out.extend(c.to_lowercase());
         } else if !out.is_empty() && !out.ends_with('_') {
@@ -61,6 +61,25 @@ pub fn normalise_key(s: &str) -> String {
         }
     }
     out.trim_end_matches('_').to_string()
+}
+
+/// Drops apostrophes and a possessive "s" after them: "Kate's shoe size" -> "Kate shoe size".
+fn strip_possessives(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '\u{2019}' {
+            let s_follows = matches!(chars.get(i + 1), Some('s' | 'S'))
+                && !chars.get(i + 2).is_some_and(|c| c.is_alphanumeric());
+            i += if s_follows { 2 } else { 1 };
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn fact_from(r: &SqliteRow) -> Fact {
@@ -92,6 +111,9 @@ pub async fn upsert_fact(
     pinned: Option<bool>,
 ) -> Result<UpsertOutcome> {
     let key = normalise_key(key);
+    if key.is_empty() {
+        anyhow::bail!("fact key is empty");
+    }
     let existing = sqlx::query("SELECT * FROM facts WHERE key = ? AND deleted_at IS NULL")
         .bind(&key)
         .fetch_optional(&mut **tx)
@@ -213,7 +235,8 @@ pub async fn live_facts(pool: &SqlitePool) -> Result<Vec<Fact>> {
 }
 
 fn words(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric())
+    strip_possessives(s)
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect()
@@ -291,6 +314,35 @@ mod tests {
         assert_eq!(normalise_key("__a__b__"), "a_b");
         assert_eq!(normalise_key("car_reg"), "car_reg");
         assert_eq!(normalise_key("!!!"), "");
+    }
+
+    #[test]
+    fn possessive_key_normalises_to_kate_shoe_size() {
+        assert_eq!(normalise_key("Kate's shoe size"), "kate_shoe_size");
+        assert_eq!(normalise_key("Kate\u{2019}s Shoe Size"), "kate_shoe_size");
+        assert_eq!(normalise_key("don't"), "dont");
+    }
+
+    #[tokio::test]
+    async fn recall_possessive_query_finds_fact() {
+        let pool = open_memory_db().await.unwrap();
+        put(&pool, "kate_shoe_size", "6").await;
+        put(&pool, "note", "Kate's birthday").await;
+        let hits = search_facts(&pool, "Kate's shoe size").await.unwrap();
+        assert_eq!(hits[0].0.key, "kate_shoe_size");
+        let hits = search_facts(&pool, "kate birthday").await.unwrap();
+        assert_eq!(hits[0].0.key, "note");
+    }
+
+    #[tokio::test]
+    async fn upsert_fact_rejects_empty_key() {
+        let pool = open_memory_db().await.unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(
+            upsert_fact(&mut tx, "!!!", "v", None, "said", None)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
