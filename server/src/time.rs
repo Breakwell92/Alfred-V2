@@ -11,15 +11,7 @@ use chrono_tz::Tz;
 /// as it will be stored (moved forward if it fell in a clock gap) and the epoch ms.
 /// A time in a gap moves forward by the gap; an ambiguous time takes the earlier instant.
 pub fn parse_local(s: &str, tz: Tz) -> Result<(NaiveDateTime, i64)> {
-    let s = s.trim();
-    let bad = || anyhow!("Time must look like 2026-12-02T16:00.");
-    let naive = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M")
-        .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S"))
-        .map_err(|_| bad())?;
-    let naive = naive
-        .with_second(0)
-        .and_then(|n| n.with_nanosecond(0))
-        .ok_or_else(bad)?;
+    let naive = parse_naive(s)?;
     let mut shifted = naive;
     // Gaps are an hour; the half-hour step covers the odd zone with a shorter one.
     for step in [Duration::zero(), Duration::hours(1), Duration::minutes(30)] {
@@ -33,6 +25,20 @@ pub fn parse_local(s: &str, tz: Tz) -> Result<(NaiveDateTime, i64)> {
         }
     }
     Err(anyhow!("That time does not exist in {tz}: {shifted}"))
+}
+
+/// Parses `YYYY-MM-DDTHH:MM` (seconds optional and ignored) as written, with no zone and no
+/// gap shift.
+pub fn parse_naive(s: &str) -> Result<NaiveDateTime> {
+    let s = s.trim();
+    let bad = || anyhow!("Time must look like 2026-12-02T16:00.");
+    let naive = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M")
+        .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S"))
+        .map_err(|_| bad())?;
+    naive
+        .with_second(0)
+        .and_then(|n| n.with_nanosecond(0))
+        .ok_or_else(bad)
 }
 
 fn at_zone(ms: i64, tz: Tz) -> DateTime<Tz> {

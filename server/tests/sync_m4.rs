@@ -235,3 +235,25 @@ async fn bad_due_local_is_400_and_null_reminders_is_ok() {
     let (s, _) = push_raw(&state, json!({"since": 0, "reminders": null})).await;
     assert_eq!(s, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn push_due_local_in_spring_gap_is_stored_as_pushed() {
+    // 01:30 doesn't exist on 28 March 2027; due_at moves forward by the gap but the stored
+    // naive time stays 01:30, so the next occurrence isn't shifted an hour for good.
+    let (_pool, state) = setup().await;
+    let mut r = reminder(R1, "pills", "2027-03-28T01:30");
+    r["anchor_local"] = json!("2027-03-27T01:30");
+    r["repeat"] = json!("daily");
+    let v = push(&state, json!({"since": 0, "reminders": [r.clone()]})).await;
+    let got = find(&v, R1);
+    assert_eq!(got["due_local"], "2027-03-28T01:30");
+    assert_eq!(got["anchor_local"], "2027-03-27T01:30");
+    let gap_ms = alfred_server::time::parse_local("2027-03-28T01:30", chrono_tz::Europe::London)
+        .unwrap()
+        .1;
+    assert_eq!(got["due_at"], gap_ms);
+    // Pushing the same row again is unchanged (no new rev).
+    let rev = got["rev"].clone();
+    let v = push(&state, json!({"since": 0, "reminders": [r]})).await;
+    assert_eq!(find(&v, R1)["rev"], rev);
+}

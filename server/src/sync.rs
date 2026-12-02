@@ -13,7 +13,7 @@ use crate::people::{
 };
 use crate::reminders::{Reminder, reminder_from};
 use crate::store::{Applied, Item, List, item_from, list_from, next_rev, now_ms};
-use crate::time::parse_local;
+use crate::time::{parse_local, parse_naive};
 use chrono_tz::Tz;
 
 type Tx<'a> = Transaction<'a, Sqlite>;
@@ -566,10 +566,16 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
 /// own time (kept once set); a pushed `deleted_at` means cancel. A tombstone wins. A
 /// `person_id` that is unknown or gone (after following a merge redirect) is stored as null.
 pub async fn apply_pushed_reminder(tx: &mut Tx<'_>, tz: Tz, pushed: &Reminder) -> Result<Applied> {
-    let (anchor, _) = parse_local(&pushed.anchor_local, tz)?;
-    let (due, due_at) = parse_local(&pushed.due_local, tz)?;
-    let anchor_local = anchor.format("%Y-%m-%dT%H:%M").to_string();
-    let due_local = due.format("%Y-%m-%dT%H:%M").to_string();
+    // The naive times are kept as pushed: a daily 01:30 due on the spring-forward day fires at
+    // 02:30 (due_at) but stays 01:30, so the series isn't shifted an hour for good.
+    parse_local(&pushed.anchor_local, tz)?;
+    let (_, due_at) = parse_local(&pushed.due_local, tz)?;
+    let anchor_local = parse_naive(&pushed.anchor_local)?
+        .format("%Y-%m-%dT%H:%M")
+        .to_string();
+    let due_local = parse_naive(&pushed.due_local)?
+        .format("%Y-%m-%dT%H:%M")
+        .to_string();
     let text = pushed.text.trim().to_string();
     let person_id = match pushed.person_id.as_deref() {
         Some(pid) => resolve_person(tx, pid).await?,
