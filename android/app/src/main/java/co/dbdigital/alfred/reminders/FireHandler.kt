@@ -4,6 +4,8 @@ import co.dbdigital.alfred.lists.GiftIdeaEntity
 import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.people.PeopleRepository
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,7 +28,10 @@ class FireHandler(
     private val clock: () -> Instant,
     private val headsUpDays: suspend () -> Int,
 ) {
-    suspend fun onFire(key: String) {
+    /** One at a time: an alarm and a reschedule can fire the same key together, and it must show once. */
+    private val lock = Mutex()
+
+    suspend fun onFire(key: String) = lock.withLock {
         val now = clock()
         pruneOldBirthdaySnoozes(now)
         when (val parsed = parseKey(key)) {
@@ -36,7 +41,7 @@ class FireHandler(
         }
     }
 
-    suspend fun onDone(key: String) {
+    suspend fun onDone(key: String) = lock.withLock {
         val parsed = parseKey(key)
         if (parsed is ParsedKey.Reminder) {
             val r = repo.get(parsed.reminderId)
@@ -45,7 +50,7 @@ class FireHandler(
         notifier.cancel(key)
     }
 
-    suspend fun onSnooze(key: String) {
+    suspend fun onSnooze(key: String) = lock.withLock {
         val until = clock().plusSeconds(SNOOZE_SECONDS)
         when (val parsed = parseKey(key)) {
             is ParsedKey.Reminder -> repo.snooze(parsed.reminderId, until)

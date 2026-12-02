@@ -9,6 +9,9 @@ import co.dbdigital.alfred.lists.serverReminder
 import co.dbdigital.alfred.people.AddResult
 import co.dbdigital.alfred.people.Birthday
 import co.dbdigital.alfred.people.PeopleRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,7 +37,11 @@ private class FakeNotifier : Notifier {
     val birthdays = mutableListOf<Shown>()
     val cancelled = mutableListOf<String>()
 
-    override fun showReminder(r: ReminderEntity, person: PersonEntity?) { reminders += r to person }
+    var showDelayMs = 0L
+    override fun showReminder(r: ReminderEntity, person: PersonEntity?) {
+        if (showDelayMs > 0) Thread.sleep(showDelayMs)
+        synchronized(reminders) { reminders += r to person }
+    }
     override fun showBirthday(p: PersonEntity, date: LocalDate, kind: BirthdayKind, gifts: List<GiftIdeaEntity>) {
         birthdays += Shown(p, date, kind, gifts)
     }
@@ -99,6 +106,18 @@ class FireHandlerTest {
 
         handler.onFire(key("R1", nowMs))
         handler.onFire(key("R1", nowMs))
+
+        assertEquals(1, notifier.reminders.size)
+    }
+
+    @Test fun fire_concurrentCalls_showOnce() = runBlocking {
+        seed(oneOff())
+        notifier.showDelayMs = 100
+
+        listOf(
+            async(Dispatchers.Default) { handler.onFire(key("R1", nowMs)) },
+            async(Dispatchers.Default) { handler.onFire(key("R1", nowMs)) },
+        ).awaitAll()
 
         assertEquals(1, notifier.reminders.size)
     }
