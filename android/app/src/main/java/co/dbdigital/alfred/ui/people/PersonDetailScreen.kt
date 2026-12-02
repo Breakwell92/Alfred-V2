@@ -52,11 +52,12 @@ fun BirthdayFields(
     onMonth: (Int?) -> Unit,
     onDay: (Int?) -> Unit,
     onYear: (String) -> Unit,
+    error: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Birthday", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picker(day?.toString() ?: "Day", (1..31).toList(), { it.toString() }, onDay)
+            Picker(day?.toString() ?: "Day", (1..(month?.let(::daysInMonth) ?: 31)).toList(), { it.toString() }, onDay)
             Picker(month?.let(::monthName) ?: "Month", (1..12).toList(), ::monthName, onMonth)
             OutlinedTextField(
                 value = year,
@@ -67,6 +68,7 @@ fun BirthdayFields(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -87,6 +89,9 @@ private fun Picker(label: String, options: List<Int>, show: (Int) -> String, onP
 fun PersonDetailScreen(onBack: () -> Unit, vm: PersonDetailViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val birthdayMessage by vm.birthdayMessage.collectAsStateWithLifecycle()
+    val draft by vm.draft.collectAsStateWithLifecycle()
+    val baseline by vm.baseline.collectAsStateWithLifecycle()
     val confirmingDelete by vm.pendingDelete.collectAsStateWithLifecycle()
     // Deleted here, by Alfred or on another device: nothing left to show.
     LaunchedEffect(state.loaded, state.person == null) {
@@ -102,12 +107,9 @@ fun PersonDetailScreen(onBack: () -> Unit, vm: PersonDetailViewModel = hiltViewM
                 Text("Delete", color = MaterialTheme.colorScheme.error)
             }
         }
-        if (person == null) return@Column
-
-        // The form restarts from the saved person whenever it changes (a save, or a sync).
-        val saved = remember(person) { PersonEdit.from(person) }
-        var edit by remember(saved) { mutableStateOf(saved) }
-        val changed = edit != saved && edit.name.isNotBlank()
+        val edit = draft
+        if (person == null || edit == null) return@Column
+        val changed = edit != baseline && edit.name.isNotBlank()
 
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -115,7 +117,7 @@ fun PersonDetailScreen(onBack: () -> Unit, vm: PersonDetailViewModel = hiltViewM
         ) {
             OutlinedTextField(
                 value = edit.name,
-                onValueChange = { edit = edit.copy(name = it); vm.clearMessage() },
+                onValueChange = { vm.edit(edit.copy(name = it)); vm.clearMessage() },
                 label = { Text("Name") },
                 singleLine = true,
                 isError = message != null,
@@ -124,27 +126,28 @@ fun PersonDetailScreen(onBack: () -> Unit, vm: PersonDetailViewModel = hiltViewM
             )
             OutlinedTextField(
                 value = edit.relationship,
-                onValueChange = { edit = edit.copy(relationship = it) },
+                onValueChange = { vm.edit(edit.copy(relationship = it)) },
                 label = { Text("Relationship") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = edit.nicknames,
-                onValueChange = { edit = edit.copy(nicknames = it) },
+                onValueChange = { vm.edit(edit.copy(nicknames = it)) },
                 label = { Text("Nicknames (comma-separated)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             BirthdayFields(
                 edit.month, edit.day, edit.year,
-                onMonth = { edit = edit.copy(month = it) },
-                onDay = { edit = edit.copy(day = it) },
-                onYear = { edit = edit.copy(year = it) },
+                onMonth = { vm.edit(edit.copy(month = it)) },
+                onDay = { vm.edit(edit.copy(day = it)) },
+                onYear = { vm.edit(edit.copy(year = it)) },
+                error = birthdayMessage,
             )
             OutlinedTextField(
                 value = edit.notes,
-                onValueChange = { edit = edit.copy(notes = it) },
+                onValueChange = { vm.edit(edit.copy(notes = it)) },
                 label = { Text("Notes") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),

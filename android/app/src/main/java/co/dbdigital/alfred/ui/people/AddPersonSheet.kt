@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
-import co.dbdigital.alfred.people.Birthday
 
 /** A bottom sheet that adds a person: name, optional relationship and optional birthday. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,7 +32,8 @@ fun AddPersonSheet(vm: PeopleViewModel, onDismiss: () -> Unit) {
     var day by rememberSaveable { mutableStateOf<Int?>(null) }
     var year by rememberSaveable { mutableStateOf("") }
     val message by vm.message.collectAsState()
-    DisposableEffect(Unit) { onDispose { vm.clearMessage() } }
+    val birthdayMessage by vm.birthdayMessage.collectAsState()
+    DisposableEffect(Unit) { onDispose { vm.clearMessage(); vm.clearBirthdayMessage() } }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -57,14 +57,15 @@ fun AddPersonSheet(vm: PeopleViewModel, onDismiss: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            BirthdayFields(month, day, year, { month = it }, { day = it }, { year = it })
+            BirthdayFields(
+                month, day, year,
+                onMonth = { month = it; vm.clearBirthdayMessage() },
+                onDay = { day = it; vm.clearBirthdayMessage() },
+                onYear = { year = it; vm.clearBirthdayMessage() },
+                error = birthdayMessage,
+            )
             Button(
-                onClick = {
-                    val birthday = if (month != null && day != null && day!! <= daysInMonth(month!!)) {
-                        Birthday(month!!, day!!, year.trim().toIntOrNull()?.takeIf { it in 1000..9999 })
-                    } else null
-                    vm.addPerson(name, relationship, birthday, onAdded = onDismiss)
-                },
+                onClick = { vm.addPerson(name, relationship, month, day, year, onAdded = onDismiss) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Add") }

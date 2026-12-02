@@ -3,7 +3,6 @@ package co.dbdigital.alfred.ui.people
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import co.dbdigital.alfred.lists.SyncTestEnv
-import co.dbdigital.alfred.people.Birthday
 import co.dbdigital.alfred.people.PeopleRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -52,7 +52,7 @@ class PeopleViewModelTest {
         val vm = PeopleViewModel(repo)
         var added = false
 
-        vm.addPerson("  kate ", null, null) { added = true }
+        vm.addPerson("  kate ", null, null, null, "") { added = true }
 
         assertEquals("You already have Kate.", await { vm.message.first { it != null } })
         assertEquals(false, added)
@@ -63,7 +63,7 @@ class PeopleViewModelTest {
         val vm = PeopleViewModel(repo)
         val added = CompletableDeferred<Unit>()
 
-        vm.addPerson("Kate", "sister", Birthday(3, 14)) { added.complete(Unit) }
+        vm.addPerson("Kate", "sister", 3, 14, "") { added.complete(Unit) }
 
         await { added.await() }
         val people = await { vm.state.first { it.people.isNotEmpty() } }.people
@@ -119,7 +119,7 @@ class PeopleViewModelTest {
         assertEquals(Triple(3, 14, 1990), Triple(saved.birthdayMonth, saved.birthdayDay, saved.birthdayYear))
         assertEquals(listOf("An", "Nan"), saved.nicknames)
 
-        vm.save(PersonEdit.from(saved).copy(month = null, day = null))
+        vm.save(PersonEdit.from(saved).copy(month = null, day = null, year = ""))
         val cleared = await { vm.state.first { it.person?.birthdayMonth == null && it.person?.name == "Annie" } }.person!!
         assertNull(cleared.birthdayDay)
         assertNull(cleared.birthdayYear)
@@ -136,5 +136,51 @@ class PeopleViewModelTest {
 
         val gifts = await { vm.state.first { s -> s.gifts.any { it.bought } } }.gifts
         assertEquals(listOf("book", "scarf"), gifts.map { it.idea })
+    }
+
+    @Test fun addWithImpossibleDateShowsMessageAndKeepsSheet() {
+        val vm = PeopleViewModel(repo)
+        var added = false
+
+        vm.addPerson("Kate", null, 2, 30, "") { added = true }
+
+        assertEquals("That isn't a real date.", vm.birthdayMessage.value)
+        assertEquals(false, added)
+        assertEquals(0, await { repo.people().first() }.size)
+
+        vm.clearBirthdayMessage()
+        assertNull(vm.birthdayMessage.value)
+        vm.addPerson("Kate", null, 3, null, "") { added = true }
+        assertEquals("That isn't a real date.", vm.birthdayMessage.value)
+    }
+
+    @Test fun saveWithBadYearShowsMessage() {
+        val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val base = await { vm.baseline.first { it != null } }!!
+
+        vm.save(base.copy(month = 3, day = 14, year = "19"))
+        assertEquals("That isn't a real date.", vm.birthdayMessage.value)
+        assertNull(await { repo.person(kate.id).first() }!!.birthdayMonth)
+
+        vm.edit(base.copy(month = 3, day = 14, year = "1990"))
+        assertNull(vm.birthdayMessage.value)
+
+        vm.save(base.copy(month = 3, day = null))
+        assertEquals("That isn't a real date.", vm.birthdayMessage.value)
+    }
+
+    @Test fun draftSurvivesPersonRowChange() {
+        val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val base = await { vm.draft.first { it != null } }!!
+
+        vm.edit(base.copy(name = "Katie"))
+        await { repo.updatePerson(kate.id, notes = "likes tea") }
+        await { vm.baseline.first { it?.notes == "likes tea" } }
+
+        assertEquals("Katie", vm.draft.value!!.name)
+        assertEquals("", vm.draft.value!!.notes)
+        assertTrue(vm.draft.value != vm.baseline.value)
     }
 }

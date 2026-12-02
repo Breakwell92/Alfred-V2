@@ -46,6 +46,23 @@ fun parseNicknames(text: String): List<String> = text.split(',').map { it.trim()
 
 fun nicknamesText(nicknames: List<String>): String = nicknames.joinToString(", ")
 
+const val INVALID_DATE_MESSAGE = "That isn't a real date."
+
+/** A birthday form read: valid (possibly no birthday at all) or not a real date. */
+sealed interface BirthdayParse {
+    data class Valid(val birthday: Birthday?) : BirthdayParse
+    data object Invalid : BirthdayParse
+}
+
+/** Needs month and day together, a day the month has (29 Feb is fine) and a blank or four-digit year. */
+fun parseBirthday(month: Int?, day: Int?, year: String): BirthdayParse {
+    val y = year.trim()
+    if (month == null && day == null) return if (y.isEmpty()) BirthdayParse.Valid(null) else BirthdayParse.Invalid
+    if (month == null || day == null || day > daysInMonth(month)) return BirthdayParse.Invalid
+    val yearValue = if (y.isEmpty()) null else y.toIntOrNull()?.takeIf { it in 1000..9999 } ?: return BirthdayParse.Invalid
+    return BirthdayParse.Valid(Birthday(month, day, yearValue))
+}
+
 data class PeopleState(val loaded: Boolean = false, val people: List<PersonEntity> = emptyList())
 
 @HiltViewModel
@@ -60,13 +77,31 @@ class PeopleViewModel @Inject constructor(private val repo: PeopleRepository) : 
     private val _pendingDelete = MutableStateFlow<PersonEntity?>(null)
     val pendingDelete: StateFlow<PersonEntity?> = _pendingDelete
 
+    private val _birthdayMessage = MutableStateFlow<String?>(null)
+    val birthdayMessage: StateFlow<String?> = _birthdayMessage
+
     fun clearMessage() {
         _message.value = null
     }
 
-    /** Adds a person; [onAdded] runs on success, a duplicate name sets [message] instead. */
-    fun addPerson(name: String, relationship: String?, birthday: Birthday?, onAdded: () -> Unit = {}) {
+    fun clearBirthdayMessage() {
+        _birthdayMessage.value = null
+    }
+
+    /**
+     * Adds a person; [onAdded] runs on success. A duplicate name sets [message] and an invalid
+     * birthday sets [birthdayMessage]; either way nothing is added.
+     */
+    fun addPerson(name: String, relationship: String?, month: Int?, day: Int?, year: String, onAdded: () -> Unit = {}) {
         if (name.isBlank()) return
+        val birthday = when (val parsed = parseBirthday(month, day, year)) {
+            is BirthdayParse.Valid -> parsed.birthday
+            BirthdayParse.Invalid -> {
+                _birthdayMessage.value = INVALID_DATE_MESSAGE
+                return
+            }
+        }
+        _birthdayMessage.value = null
         viewModelScope.launch {
             when (val result = repo.addPerson(name, relationship, birthday)) {
                 is AddResult.Added -> {
@@ -124,8 +159,6 @@ data class PersonDetailState(
     val gifts: List<GiftIdeaEntity> = emptyList(),
 )
 
-const val INVALID_DATE_MESSAGE = "That isn't a real date."
-
 @HiltViewModel
 class PersonDetailViewModel @Inject constructor(
     savedState: SavedStateHandle,
@@ -140,25 +173,58 @@ class PersonDetailViewModel @Inject constructor(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
+    private val _birthdayMessage = MutableStateFlow<String?>(null)
+    val birthdayMessage: StateFlow<String?> = _birthdayMessage
+
     private val _pendingDelete = MutableStateFlow(false)
     val pendingDelete: StateFlow<Boolean> = _pendingDelete
+
+    private val _baseline = MutableStateFlow<PersonEdit?>(null)
+
+    /** The stored person as a form; it follows the row, whatever the draft holds. */
+    val baseline: StateFlow<PersonEdit?> = _baseline
+
+    private val _draft = MutableStateFlow<PersonEdit?>(null)
+
+    /** The user's form. Set once from the stored person, then only changed by the user, so a sync can't wipe it. */
+    val draft: StateFlow<PersonEdit?> = _draft
+
+    init {
+        viewModelScope.launch {
+            repo.person(personId).collect { person ->
+                if (person != null) {
+                    val stored = PersonEdit.from(person)
+                    _baseline.value = stored
+                    if (_draft.value == null) _draft.value = stored
+                }
+            }
+        }
+    }
 
     fun clearMessage() {
         _message.value = null
     }
 
+    /** Replaces the draft; changing the birthday fields clears the birthday message. */
+    fun edit(edit: PersonEdit) {
+        val old = _draft.value
+        if (old != null && (old.month != edit.month || old.day != edit.day || old.year != edit.year)) {
+            _birthdayMessage.value = null
+        }
+        _draft.value = edit
+    }
+
     fun save(edit: PersonEdit, onSaved: () -> Unit = {}) {
         val name = edit.name.trim()
         if (name.isEmpty()) return
-        val month = edit.month
-        val day = edit.day
-        val birthday = if (month != null && day != null) {
-            if (day > daysInMonth(month)) {
-                _message.value = INVALID_DATE_MESSAGE
+        val birthday = when (val parsed = parseBirthday(edit.month, edit.day, edit.year)) {
+            is BirthdayParse.Valid -> parsed.birthday
+            BirthdayParse.Invalid -> {
+                _birthdayMessage.value = INVALID_DATE_MESSAGE
                 return
             }
-            Birthday(month, day, edit.year.trim().toIntOrNull()?.takeIf { it in 1000..9999 })
-        } else null
+        }
+        _birthdayMessage.value = null
         viewModelScope.launch {
             val result = repo.updatePerson(
                 personId,
@@ -172,6 +238,16 @@ class PersonDetailViewModel @Inject constructor(
             if (result == UpdateResult.NameTaken) _message.value = alreadyHaveMessage(name)
             else {
                 _message.value = null
+                // What was saved, as the stored row will read back, so Save goes quiet at once.
+                _draft.value = PersonEdit(
+                    name = name,
+                    relationship = edit.relationship.trim(),
+                    nicknames = nicknamesText(parseNicknames(edit.nicknames)),
+                    month = birthday?.month,
+                    day = birthday?.day,
+                    year = birthday?.year?.toString().orEmpty(),
+                    notes = edit.notes.trim(),
+                )
                 onSaved()
             }
         }
