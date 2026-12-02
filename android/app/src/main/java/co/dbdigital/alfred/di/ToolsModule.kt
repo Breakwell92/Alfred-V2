@@ -1,0 +1,35 @@
+package co.dbdigital.alfred.di
+
+import co.dbdigital.alfred.tools.ConfirmationHandler
+import co.dbdigital.alfred.tools.LocalTool
+import co.dbdigital.alfred.tools.LocalToolSource
+import co.dbdigital.alfred.tools.ToolRegistry
+import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
+import java.time.Clock
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class ToolsBindingsModule {
+    @Binds @IntoSet
+    abstract fun getCurrentTime(tool: GetCurrentTimeTool): LocalTool
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object ToolsModule {
+    @Provides @Singleton
+    fun clock(): Clock = Clock.systemDefaultZone()
+
+    @Provides @Singleton
+    fun toolRegistry(local: LocalToolSource): ToolRegistry = ToolRegistry(listOf(local))
+
+    @Provides @Singleton
+    fun confirmationHandler(): ConfirmationHandler = ConfirmationHandler { _, _ -> true }
+}
