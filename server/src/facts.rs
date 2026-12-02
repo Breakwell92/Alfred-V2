@@ -247,8 +247,26 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// An exact (normalised) key match alone, else live facts where every word of the query is
-/// a whole word of the key or value (case-insensitive), newest first, at most 5.
+/// Filler words in spoken questions ("what's my car reg?") that would otherwise have to
+/// appear in the fact. `s` is what's left of "what's" and similar.
+const STOP_WORDS: &[&str] = &[
+    "my", "your", "the", "a", "an", "what", "whats", "is", "s", "of",
+];
+
+/// The query's words without stop words; all of them if nothing else remains.
+fn query_words(query: &str) -> Vec<String> {
+    let all = words(query);
+    let kept: Vec<String> = all
+        .iter()
+        .filter(|w| !STOP_WORDS.contains(&w.as_str()))
+        .cloned()
+        .collect();
+    if kept.is_empty() { all } else { kept }
+}
+
+/// An exact (normalised) key match alone, else live facts where every word of the query
+/// (stop words aside) is a whole word of the key or value (case-insensitive), newest first,
+/// at most 5.
 pub async fn search_facts(
     pool: &SqlitePool,
     query: &str,
@@ -258,7 +276,7 @@ pub async fn search_facts(
     let hits: Vec<Fact> = if let Some(f) = all.iter().find(|f| f.key == nkey) {
         vec![f.clone()]
     } else {
-        let q = words(query);
+        let q = query_words(query);
         let mut hits: Vec<Fact> = if q.is_empty() {
             vec![]
         } else {
@@ -326,6 +344,29 @@ mod tests {
         assert_eq!(normalise_key("Kate's shoe size"), "kate_shoe_size");
         assert_eq!(normalise_key("Kate\u{2019}s Shoe Size"), "kate_shoe_size");
         assert_eq!(normalise_key("don't"), "dont");
+    }
+
+    #[tokio::test]
+    async fn recall_with_my_and_what_finds_fact() {
+        let pool = open_memory_db().await.unwrap();
+        put(&pool, "car_reg", "XY34 ZZZ").await;
+        put(&pool, "kate_shoe_size", "6").await;
+        for q in [
+            "my car reg",
+            "What's my car reg?",
+            "whats the car reg",
+            "what is my car reg",
+        ] {
+            let hits = search_facts(&pool, q).await.unwrap();
+            assert_eq!(hits.len(), 1, "{q}");
+            assert_eq!(hits[0].0.key, "car_reg", "{q}");
+        }
+        let hits = search_facts(&pool, "what is the shoe size of Kate")
+            .await
+            .unwrap();
+        assert_eq!(hits[0].0.key, "kate_shoe_size");
+        // Only stop words: the original words are kept, which match nothing here.
+        assert!(search_facts(&pool, "what is my").await.unwrap().is_empty());
     }
 
     #[tokio::test]
