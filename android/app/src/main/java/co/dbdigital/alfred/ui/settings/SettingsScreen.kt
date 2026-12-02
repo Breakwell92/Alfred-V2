@@ -1,12 +1,21 @@
 package co.dbdigital.alfred.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -75,5 +84,36 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 ) { Text(e.name.lowercase().replaceFirstChar { it.uppercase() }) }
             }
         }
+
+        CalendarPicker(vm, s.defaultCalendarId)
+    }
+}
+
+@Composable
+private fun CalendarPicker(vm: SettingsViewModel, selectedId: Long?) {
+    val context = LocalContext.current
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+        PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(granted) { if (granted) vm.loadCalendars() }
+    Text("Default calendar for new events")
+    if (!granted) {
+        Text("Allow calendar access on the home screen first.")
+        return
+    }
+    val cals by vm.writableCalendars.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val label = cals?.firstOrNull { it.id == selectedId }
+        ?.let { "${it.name} (${it.accountName})" } ?: "Automatic"
+    Box {
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenuItem(text = { Text("Automatic") }, onClick = { vm.setDefaultCalendar(null); open = false })
+        cals.orEmpty().forEach { c ->
+            DropdownMenuItem(
+                text = { Text("${c.name} (${c.accountName})") },
+                onClick = { vm.setDefaultCalendar(c.id); open = false },
+            )
+        }
+    }
     }
 }

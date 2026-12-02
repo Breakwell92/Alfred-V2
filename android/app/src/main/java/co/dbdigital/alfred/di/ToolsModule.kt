@@ -8,6 +8,10 @@ import co.dbdigital.alfred.tools.LocalToolSource
 import co.dbdigital.alfred.tools.ToolRegistry
 import co.dbdigital.alfred.tools.local.alarm.SetAlarmTool
 import co.dbdigital.alfred.tools.local.alarm.ShowAlarmsTool
+import co.dbdigital.alfred.tools.local.calendar.AndroidCalendarGateway
+import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
+import co.dbdigital.alfred.tools.local.calendar.CreateEventTool
+import co.dbdigital.alfred.tools.local.calendar.ListEventsTool
 import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
 import dagger.Binds
 import dagger.Module
@@ -29,6 +33,15 @@ abstract class ToolsBindingsModule {
 
     @Binds @IntoSet
     abstract fun showAlarms(tool: ShowAlarmsTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun listEvents(tool: ListEventsTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun createEvent(tool: CreateEventTool): LocalTool
+
+    @Binds
+    abstract fun calendarGateway(impl: AndroidCalendarGateway): CalendarGateway
 
     @Binds
     abstract fun activityStarter(impl: SessionActivityStarter): ActivityStarter
