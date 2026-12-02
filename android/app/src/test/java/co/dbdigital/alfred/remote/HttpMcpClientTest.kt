@@ -240,4 +240,30 @@ class HttpMcpClientTest {
 
         assertEquals(listOf("pong"), result.content)
     }
+
+    /** add_item's inputSchema exactly as the Rust server's tools/list emits it (schemars 2020-12). */
+    private val addItemSchema = """{"${'$'}schema":"https://json-schema.org/draft/2020-12/schema","properties":{"due_date":{"default":null,"description":"Optional due date as an ISO date, YYYY-MM-DD.","type":["string","null"]},"list":{"description":"Which list, by name. Near matches are fine.","type":"string"},"notes":{"default":null,"description":"Optional extra notes.","type":["string","null"]},"text":{"description":"The item to add, e.g. \"milk\".","type":"string"}},"required":["list","text"],"type":"object"}"""
+
+    @Test fun sanitisesServerToolSchema() = runBlocking {
+        server.enqueue(initOk())
+        server.enqueue(accepted())
+        server.enqueue(json("""{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"add_item","description":"Add an item","inputSchema":$addItemSchema}]}}"""))
+
+        val schema = client.listTools().single().inputSchema
+
+        val expected = Json.parseToJsonElement(
+            """{"properties":{"due_date":{"description":"Optional due date as an ISO date, YYYY-MM-DD.","type":"string"},"list":{"description":"Which list, by name. Near matches are fine.","type":"string"},"notes":{"description":"Optional extra notes.","type":"string"},"text":{"description":"The item to add, e.g. \"milk\".","type":"string"}},"required":["list","text"],"type":"object"}""",
+        )
+        assertEquals(expected, schema)
+    }
+
+    @Test fun sanitiserCollapsesNullableBooleanAndKeepsOtherTypeArrays() {
+        val raw = Json.parseToJsonElement(
+            """{"type":"object","properties":{"include_done":{"default":null,"type":["boolean","null"]},"either":{"type":["string","integer"]},"nested":{"type":"object","properties":{"x":{"type":["null","string"],"default":"a"}}}}}""",
+        ).jsonObject
+        val expected = Json.parseToJsonElement(
+            """{"type":"object","properties":{"include_done":{"type":"boolean"},"either":{"type":["string","integer"]},"nested":{"type":"object","properties":{"x":{"type":"string"}}}}}""",
+        )
+        assertEquals(expected, sanitiseToolSchema(raw))
+    }
 }

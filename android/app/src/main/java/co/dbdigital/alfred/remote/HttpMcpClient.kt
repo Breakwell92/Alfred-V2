@@ -60,7 +60,9 @@ class HttpMcpClient(
             ToolDefinition(
                 name = name,
                 description = t.string("description").orEmpty(),
-                inputSchema = t["inputSchema"] as? JsonObject ?: JsonObject(mapOf("type" to JsonPrimitive("object"))),
+                inputSchema = sanitiseToolSchema(
+                    t["inputSchema"] as? JsonObject ?: JsonObject(mapOf("type" to JsonPrimitive("object"))),
+                ),
             )
         }
     }
