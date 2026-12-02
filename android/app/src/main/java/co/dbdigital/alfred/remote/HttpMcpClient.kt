@@ -2,7 +2,8 @@ package co.dbdigital.alfred.remote
 
 import co.dbdigital.alfred.tools.ToolDefinition
 import co.dbdigital.alfred.tools.ToolResult
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,17 +19,25 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resumeWithException
 
 /**
  * Minimal hand-written MCP client over streamable HTTP (JSON-RPC 2.0), chosen over the
  * Kotlin SDK to avoid its dependency stack. Handles the stateful session handshake,
  * JSON or SSE response bodies, and re-initialises once if the server lost the session.
+ *
+ * Every call is cancellable: cancelling the coroutine cancels the OkHttp call, which also
+ * aborts an in-progress body read. All failures surface as [IOException] ([McpException],
+ * [McpAuthException], or OkHttp's own IO errors).
  */
 class HttpMcpClient(
     baseUrl: String,
@@ -75,9 +84,12 @@ class HttpMcpClient(
             sessionId = null
             initialised = false
         }
-        withContext(Dispatchers.IO) {
-            runCatching {
-                http.newCall(baseRequest(session).delete().build()).execute().close()
+        // Best effort: tell the server to drop the session, even if our caller is being cancelled.
+        withContext(NonCancellable) {
+            try {
+                send(baseRequest(session).delete().build()) { }
+            } catch (e: IOException) {
+                // The server forgets idle sessions anyway.
             }
         }
     }
@@ -117,12 +129,12 @@ class HttpMcpClient(
         notify("notifications/initialized", sessionId)
     }
 
-    private suspend fun notify(method: String, session: String?) = withContext(Dispatchers.IO) {
+    private suspend fun notify(method: String, session: String?) {
         val body = buildJsonObject {
             put("jsonrpc", "2.0")
             put("method", method)
         }
-        http.newCall(post(body, session)).execute().use { res -> checkStatus(res, session) }
+        send(post(body, session)) { res -> checkStatus(res, session) }
     }
 
     private suspend fun rpc(
@@ -130,7 +142,7 @@ class HttpMcpClient(
         params: JsonObject,
         session: String?,
         captureSession: Boolean = false,
-    ): JsonObject = withContext(Dispatchers.IO) {
+    ): JsonObject {
         val id = ids.getAndIncrement()
         val body = buildJsonObject {
             put("jsonrpc", "2.0")
@@ -138,17 +150,37 @@ class HttpMcpClient(
             put("method", method)
             put("params", params)
         }
-        http.newCall(post(body, session)).execute().use { res ->
+        val message = send(post(body, session)) { res ->
             checkStatus(res, session)
             if (captureSession) sessionId = res.header(SESSION_HEADER)
-            val message = readReply(res, id)
-            (message["error"] as? JsonObject)?.let { err ->
-                val code = (err["code"] as? JsonPrimitive)?.intOrNull
-                throw McpException("MCP error${code?.let { " $it" } ?: ""}: ${err.string("message") ?: err}")
-            }
-            message["result"] as? JsonObject ?: throw McpException("No result for $method")
+            readReply(res, id)
         }
+        (message["error"] as? JsonObject)?.let { err ->
+            val code = (err["code"] as? JsonPrimitive)?.intOrNull
+            throw McpException("MCP error${code?.let { " $it" } ?: ""}: ${err.string("message") ?: err}")
+        }
+        return message["result"] as? JsonObject ?: throw McpException("No result for $method")
     }
+
+    /**
+     * Runs [request] on OkHttp's dispatcher and processes the response there, off the caller's
+     * thread. Coroutine cancellation cancels the call, which also interrupts body reads.
+     */
+    private suspend fun <T> send(request: Request, handle: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = http.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    // A result after cancellation is dropped by the continuation.
+                    cont.resumeWith(runCatching { response.use(handle) })
+                }
+            })
+        }
 
     private fun checkStatus(res: Response, session: String?) {
         if (res.isSuccessful) return
@@ -198,8 +230,11 @@ class HttpMcpClient(
         null
     }
 
+    /** A response to our request: same id, carries result or error, and is not a server request. */
     private fun JsonObject.matchesId(id: Long): Boolean =
-        (this["id"] as? JsonPrimitive)?.longOrNull == id
+        (this["id"] as? JsonPrimitive)?.longOrNull == id &&
+            "method" !in this &&
+            ("result" in this || "error" in this)
 
     private fun post(body: JsonObject, session: String?): Request =
         baseRequest(session).post(body.toString().toRequestBody(JSON)).build()
@@ -212,7 +247,8 @@ class HttpMcpClient(
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-    private class SessionLostException : Exception()
+    /** The server no longer knows our session; [request] retries once, otherwise it surfaces as-is. */
+    private class SessionLostException : McpException("Server session expired")
 
     private companion object {
         const val PROTOCOL_VERSION = "2025-06-18"

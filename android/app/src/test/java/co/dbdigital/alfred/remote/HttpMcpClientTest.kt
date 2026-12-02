@@ -1,6 +1,8 @@
 package co.dbdigital.alfred.remote
 
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -12,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -160,5 +163,81 @@ class HttpMcpClientTest {
         val retry = take()
         assertEquals("tools/call", method(retry))
         assertEquals("s2", retry.getHeader("Mcp-Session-Id"))
+    }
+
+    @Test fun sessionLostTwiceThrowsMcpException() = runBlocking {
+        server.enqueue(initOk("s1"))
+        server.enqueue(accepted())
+        server.enqueue(MockResponse().setResponseCode(404).setBody("Session not found"))
+        server.enqueue(initOk("s2", id = 2))
+        server.enqueue(accepted())
+        server.enqueue(MockResponse().setResponseCode(404).setBody("Session not found"))
+        try {
+            client.callTool("ping", JsonObject(emptyMap()))
+            fail("expected McpException")
+        } catch (e: McpException) {
+            assertFalse(e is McpAuthException)
+        }
+    }
+
+    @Test fun sessionLostDuringReinitialiseThrowsMcpException() = runBlocking {
+        server.enqueue(initOk("s1"))
+        server.enqueue(accepted())
+        server.enqueue(MockResponse().setResponseCode(404).setBody("Session not found"))
+        server.enqueue(initOk("s2", id = 2))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("Bad Request: session not found"))
+        try {
+            client.callTool("ping", JsonObject(emptyMap()))
+            fail("expected McpException")
+        } catch (e: McpException) {
+            // expected
+        }
+    }
+
+    @Test fun cancellationAbortsInFlightCall() = runBlocking {
+        server.enqueue(initOk())
+        server.enqueue(accepted())
+        // The server reads the request and never answers.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val started = System.nanoTime()
+        try {
+            withTimeout(200) { client.callTool("ping", JsonObject(emptyMap())) }
+            fail("expected timeout")
+        } catch (e: TimeoutCancellationException) {
+            // expected
+        }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("took ${elapsedMs}ms", elapsedMs < 2_000)
+    }
+
+    @Test fun cancellationAbortsSlowSseBody() = runBlocking {
+        server.enqueue(initOk())
+        server.enqueue(accepted())
+        server.enqueue(
+            sse("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[]}}\n\n")
+                // Headers arrive at once, the body stalls (kept under MockWebServer's 5s shutdown wait).
+                .setBodyDelay(3, TimeUnit.SECONDS),
+        )
+        val started = System.nanoTime()
+        try {
+            withTimeout(200) { client.callTool("ping", JsonObject(emptyMap())) }
+            fail("expected timeout")
+        } catch (e: TimeoutCancellationException) {
+            // expected
+        }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+    }
+
+    @Test fun ignoresServerRequestWithSameId() = runBlocking {
+        server.enqueue(initOk())
+        server.enqueue(accepted())
+        server.enqueue(sse(
+            "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sampling/createMessage\",\"params\":{}}\n\n" +
+                "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"pong\"}]}}\n\n",
+        ))
+
+        val result = client.callTool("ping", JsonObject(emptyMap()))
+
+        assertEquals(listOf("pong"), result.content)
     }
 }
