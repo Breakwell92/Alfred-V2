@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.material3.Button
@@ -42,7 +43,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
     val loaded by vm.settings.collectAsStateWithLifecycle()
     val s = loaded
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         TextButton(onClick = onBack) { Text("Back") }
@@ -68,11 +69,15 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
         var model by remember(s.model) { mutableStateOf(s.model) }
         OutlinedTextField(
             value = model,
-            onValueChange = { model = it; if (it.isNotBlank()) vm.setModel(it.trim()) },
+            onValueChange = { model = it },
             label = { Text("Model") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Button(
+            onClick = { if (model.isNotBlank()) vm.setModel(model.trim()) else model = s.model },
+            enabled = model.trim() != s.model,
+        ) { Text("Save model") }
 
         Text("Effort")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

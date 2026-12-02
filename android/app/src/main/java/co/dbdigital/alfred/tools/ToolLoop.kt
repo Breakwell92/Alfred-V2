@@ -30,6 +30,10 @@ class ToolLoop(
 
         repeat(maxRounds) {
             val reply = provider.complete(Conversation(system, dynamicSystem, messages.toList(), llmTools))
+            if (reply.stopReason == StopReason.MAX_TOKENS) {
+                // A truncated reply may hold unpaired tool_use blocks, which would 400 the next request.
+                return ToolLoopOutcome(messages, "Sorry, that answer ran too long. Try asking more simply.")
+            }
             messages += reply.message
             val calls = reply.toolCalls
             if (reply.stopReason != StopReason.TOOL_USE || calls.isEmpty()) {

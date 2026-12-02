@@ -86,10 +86,11 @@ class ToolLoopTest {
     }
 
     @Test
-    fun maxTokensEndsLoopWithText() = runTest {
-        val reply = LlmReply(Message(Role.ASSISTANT, listOf(Part.Text("cut off"))), StopReason.MAX_TOKENS)
-        val out = ToolLoop(FakeLlmProvider(reply), registryOf(), approve).run(listOf(user), "s", "d")
-        assertEquals("cut off", out.replyText)
+    fun maxTokensDoesNotKeepUnpairedToolUse() = runTest {
+        val cut = LlmReply(Message(Role.ASSISTANT, listOf(call("c", "t"))), StopReason.MAX_TOKENS)
+        val out = ToolLoop(FakeLlmProvider(cut), registryOf(FakeLocalTool("t")), approve).run(listOf(user), "s", "d")
+        assertEquals("Sorry, that answer ran too long. Try asking more simply.", out.replyText)
+        assertEquals(listOf(user), out.history)
     }
 
     @Test

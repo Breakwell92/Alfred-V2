@@ -169,6 +169,7 @@ class ConversationController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {
+            if (e is LlmError.Unknown) Log.w(TAG, "Unknown LLM error: ${e.detail}")
             fail(e.spoken)
             return false
         } catch (e: Exception) {

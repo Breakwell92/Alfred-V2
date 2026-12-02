@@ -4,4 +4,4 @@
     android:recognitionService="co.dbdigital.alfred.assistant.AlfredRecognitionService"
     android:settingsActivity="co.dbdigital.alfred.MainActivity"
     android:supportsAssist="true"
-    android:supportsLaunchVoiceAssistFromKeyguard="true" />
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

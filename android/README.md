@@ -82,7 +82,7 @@ Source is under `app/src/main/java/co/dbdigital/alfred/`:
 ### Adding a local tool
 
 1. Write one class implementing `LocalTool` (a `definition` plus `call(args)`), annotated `@Inject constructor`.
-2. Add one line to `di/ToolsModule.kt`:
+2. Add one `@Binds @IntoSet` function to `di/ToolsModule.kt`:
 
 ```kotlin
 @Binds @IntoSet
@@ -142,5 +142,6 @@ Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`
 - [ ] Revoke mic permission; overlay says "I need microphone permission. Open the Alfred app to allow it."
 - [ ] Speech recognition uses Google's recogniser (not Alfred's stub); partial text appears live.
 - [ ] "Cancel my 6:30 alarm" and Alfred says it can't.
+- [ ] "Show my alarms" — check whether opening the clock hides the overlay before Alfred confirms.
 - [ ] Settings: default calendar picker lists writable calendars.
 - [ ] Home checklist: each button opens the right settings page and each row ticks after the action.
