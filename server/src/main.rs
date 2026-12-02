@@ -16,6 +16,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         pool,
         token: Arc::from(config.token.as_str()),
+        tz: config.tz,
     };
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!("alfred-server listening on {}", listener.local_addr()?);

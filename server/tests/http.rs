@@ -12,6 +12,7 @@ async fn test_app() -> axum::Router {
     app(AppState {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(TOKEN),
+        tz: chrono_tz::Europe::London,
     })
 }
 
@@ -88,9 +89,18 @@ async fn schema_has_rev_counter() {
 
 #[test]
 fn config_rejects_short_token() {
-    assert!(Config::from_parts(None, Some("0123456789"), None).is_err());
-    assert!(Config::from_parts(None, None, None).is_err());
-    assert!(Config::from_parts(None, Some(TOKEN), None).is_ok());
+    assert!(Config::from_parts(None, Some("0123456789"), None, None).is_err());
+    assert!(Config::from_parts(None, None, None, None).is_err());
+    assert!(Config::from_parts(None, Some(TOKEN), None, None).is_ok());
+}
+
+#[test]
+fn config_tz_defaults_to_london_and_rejects_nonsense() {
+    let c = Config::from_parts(None, Some(TOKEN), None, None).unwrap();
+    assert_eq!(c.tz, chrono_tz::Europe::London);
+    let c = Config::from_parts(None, Some(TOKEN), None, Some("America/New_York")).unwrap();
+    assert_eq!(c.tz, chrono_tz::America::New_York);
+    assert!(Config::from_parts(None, Some(TOKEN), None, Some("Mars/Base")).is_err());
 }
 
 #[test]
@@ -99,6 +109,7 @@ fn config_rejects_placeholder_token() {
         Config::from_parts(
             None,
             Some("replace-me-with-a-long-random-secret-0000"),
+            None,
             None
         )
         .is_err()
@@ -107,10 +118,10 @@ fn config_rejects_placeholder_token() {
 
 #[test]
 fn config_rejects_non_loopback_bind() {
-    assert!(Config::from_parts(Some("0.0.0.0:8787"), Some(TOKEN), None).is_err());
-    assert!(Config::from_parts(Some("192.168.1.5:8787"), Some(TOKEN), None).is_err());
-    assert!(Config::from_parts(Some("127.0.0.1:8787"), Some(TOKEN), None).is_ok());
-    assert!(Config::from_parts(Some("[::1]:8787"), Some(TOKEN), None).is_ok());
+    assert!(Config::from_parts(Some("0.0.0.0:8787"), Some(TOKEN), None, None).is_err());
+    assert!(Config::from_parts(Some("192.168.1.5:8787"), Some(TOKEN), None, None).is_err());
+    assert!(Config::from_parts(Some("127.0.0.1:8787"), Some(TOKEN), None, None).is_ok());
+    assert!(Config::from_parts(Some("[::1]:8787"), Some(TOKEN), None, None).is_ok());
 }
 
 #[tokio::test]
@@ -118,6 +129,7 @@ async fn empty_configured_token_rejects_everything() {
     let app = app(AppState {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(""),
+        tz: chrono_tz::Europe::London,
     });
     let res = app
         .oneshot(

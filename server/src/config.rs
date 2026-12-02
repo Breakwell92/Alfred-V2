@@ -10,6 +10,7 @@ pub struct Config {
     pub bind: SocketAddr,
     pub token: String,
     pub database: PathBuf,
+    pub tz: chrono_tz::Tz,
 }
 
 // Hand-written so the token can never reach logs through `{:?}`.
@@ -19,6 +20,7 @@ impl std::fmt::Debug for Config {
             .field("bind", &self.bind)
             .field("token", &"<redacted>")
             .field("database", &self.database)
+            .field("tz", &self.tz)
             .finish()
     }
 }
@@ -29,6 +31,7 @@ impl Config {
             std::env::var("ALFRED_BIND").ok().as_deref(),
             std::env::var("ALFRED_TOKEN").ok().as_deref(),
             std::env::var("ALFRED_DATABASE").ok().as_deref(),
+            std::env::var("ALFRED_TZ").ok().as_deref(),
         )
     }
 
@@ -36,6 +39,7 @@ impl Config {
         bind: Option<&str>,
         token: Option<&str>,
         database: Option<&str>,
+        tz: Option<&str>,
     ) -> anyhow::Result<Config> {
         let bind: SocketAddr = bind
             .unwrap_or("127.0.0.1:8787")
@@ -55,10 +59,15 @@ impl Config {
                 "ALFRED_TOKEN is still the placeholder; generate one with `openssl rand -hex 32`"
             );
         }
+        let tz: chrono_tz::Tz = tz
+            .unwrap_or("Europe/London")
+            .parse()
+            .map_err(|e| anyhow::anyhow!("ALFRED_TZ is not a valid time zone: {e}"))?;
         Ok(Config {
             bind,
             token: token.to_string(),
             database: PathBuf::from(database.unwrap_or("data/alfred.db")),
+            tz,
         })
     }
 }

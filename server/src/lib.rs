@@ -6,8 +6,10 @@ pub mod facts;
 pub mod matching;
 pub mod mcp;
 pub mod people;
+pub mod reminders;
 pub mod store;
 pub mod sync;
+pub mod time;
 
 use std::sync::Arc;
 
@@ -22,6 +24,7 @@ pub use db::{open_db, open_memory_db};
 pub struct AppState {
     pub pool: SqlitePool,
     pub token: Arc<str>,
+    pub tz: chrono_tz::Tz,
 }
 
 pub fn app(state: AppState) -> Router {

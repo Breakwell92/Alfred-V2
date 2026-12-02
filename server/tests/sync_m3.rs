@@ -25,6 +25,7 @@ async fn setup() -> (SqlitePool, AppState) {
     let state = AppState {
         pool: pool.clone(),
         token: Arc::from(TOKEN),
+        tz: chrono_tz::Europe::London,
     };
     (pool, state)
 }

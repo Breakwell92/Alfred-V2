@@ -74,6 +74,7 @@ impl Client {
         let router = app(AppState {
             pool: open_memory_db().await.unwrap(),
             token: Arc::from(TOKEN),
+            tz: chrono_tz::Europe::London,
         });
         let mut client = Client {
             router,

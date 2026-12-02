@@ -73,6 +73,7 @@ impl Client {
         let router = app(AppState {
             pool: open_memory_db().await.unwrap(),
             token: Arc::from(TOKEN),
+            tz: chrono_tz::Europe::London,
         });
         let mut client = Client {
             router,
@@ -361,6 +362,7 @@ async fn mcp_requires_token() {
     let router = app(AppState {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(TOKEN),
+        tz: chrono_tz::Europe::London,
     });
     let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
     let res = router.oneshot(request(&init, None, None)).await.unwrap();
