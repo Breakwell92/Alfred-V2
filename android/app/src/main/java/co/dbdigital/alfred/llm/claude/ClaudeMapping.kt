@@ -1,5 +1,6 @@
 package co.dbdigital.alfred.llm.claude
 
+import android.util.Log
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.llm.Conversation
 import co.dbdigital.alfred.llm.LlmReply
@@ -22,7 +23,10 @@ import com.anthropic.models.messages.Tool
 import com.anthropic.models.messages.ToolResultBlockParam
 import com.anthropic.models.messages.ToolUseBlockParam
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import com.anthropic.models.messages.Message as SdkMessage
 import com.anthropic.models.messages.StopReason as SdkStopReason
@@ -31,6 +35,14 @@ import com.anthropic.models.messages.StopReason as SdkStopReason
 object ClaudeMapping {
     const val MAX_TOKENS = 4096L
     const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+    /** Claude's structured-output limits per request: more strict tools or optional parameters than this is a 400. */
+    const val MAX_STRICT_TOOLS = 20
+    const val MAX_STRICT_OPTIONAL_PARAMS = 24
+
+    /** The server's reachability check is for the app, not for Claude. */
+    private val EXCLUDED_TOOLS = setOf("ping", "server_ping")
+    private const val TAG = "Alfred/Claude"
 
     private val mapper = jsonMapper()
 
@@ -48,7 +60,9 @@ object ClaudeMapping {
             // Refusal fallback: the stable builder has no `fallbacks` field, so send the beta header and body property raw.
             .putAdditionalHeader("anthropic-beta", FALLBACK_BETA)
             .putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
-        conv.tools.forEach { builder.addTool(toTool(it)) }
+        val tools = conv.tools.filterNot { it.name in EXCLUDED_TOOLS }
+        val strict = strictToolNames(tools)
+        tools.forEach { builder.addTool(toTool(it, it.name in strict)) }
         return builder.build()
     }
 
@@ -106,7 +120,38 @@ object ClaudeMapping {
         )
     }
 
-    private fun toTool(tool: LlmTool): Tool {
+    /**
+     * Tools with no parameters gain nothing from strict mode, so only tools with at least one property are strict.
+     * If that still breaks Claude's limits, strict is dropped from the tools with the most optional parameters first.
+     */
+    internal fun strictToolNames(tools: List<LlmTool>): Set<String> {
+        val candidates = tools.filter { propertyNames(it).isNotEmpty() }.toMutableList()
+        fun optionalTotal() = candidates.sumOf(::optionalCount)
+        if (candidates.size <= MAX_STRICT_TOOLS && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) {
+            return candidates.mapTo(LinkedHashSet()) { it.name }
+        }
+        // Stable sort keeps the original order among ties, so the result is deterministic.
+        val dropOrder = candidates.sortedByDescending(::optionalCount)
+        val dropped = mutableListOf<String>()
+        for (tool in dropOrder) {
+            if (candidates.size <= MAX_STRICT_TOOLS && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) break
+            candidates.remove(tool)
+            dropped += tool.name
+        }
+        Log.w(TAG, "Strict tool limits exceeded: sending ${dropped.joinToString()} without strict")
+        return candidates.mapTo(LinkedHashSet()) { it.name }
+    }
+
+    private fun propertyNames(tool: LlmTool): Set<String> =
+        (tool.inputSchema["properties"] as? JsonObject)?.keys ?: emptySet()
+
+    private fun optionalCount(tool: LlmTool): Int {
+        val required = (tool.inputSchema["required"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet() ?: emptySet()
+        return (propertyNames(tool) - required).size
+    }
+
+    private fun toTool(tool: LlmTool, strict: Boolean): Tool {
         val schema = mapper.readValue(tool.inputSchema.toString(), Tool.InputSchema::class.java)
             .toBuilder()
             .putAdditionalProperty("additionalProperties", JsonValue.from(false))
@@ -115,7 +160,7 @@ object ClaudeMapping {
             .name(tool.name)
             .description(tool.description)
             .inputSchema(schema)
-            .strict(true)
+            .apply { if (strict) strict(true) }
             .build()
     }
 

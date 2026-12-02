@@ -112,6 +112,8 @@ abstract fun myTool(tool: MyTool): LocalTool
 
 Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`, because tools are sent to Claude with strict mode, which rejects them. Validate those bounds in `call` instead.
 
+Claude also limits strict mode to 20 strict tools and 24 optional parameters (properties not in `required`) across all strict tools per request; going over is a 400 on every conversation. So `ClaudeMapping` sends only tools that have parameters as strict (no-argument tools such as `get_current_time` and `list_people` go non-strict), never sends the server's `ping`, and if the limits are still exceeded it drops strict from the tools with the most optional parameters first and logs a warning. `ClaudeStrictLimitsTest` checks the real local tools plus a recorded M3 server `tools/list` (`app/src/test/resources/m3_server_tools_list.json`); refresh that file when server tools change.
+
 ## M1 acceptance checklist
 
 ### DEV-105 Set up the Alfred V2 Android project
@@ -224,6 +226,7 @@ Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`
 
 ### M3 device checks
 - [ ] Rebuild and restart the server first (M3 adds new tables; the M2 binary won't sync people or facts): stop the old server, `cd server && ~/.cargo/bin/cargo run --release` (migrations run automatically).
+- [ ] After rebuilding the server, have a normal conversation (e.g. ask the time) to confirm Alfred still answers.
 - [ ] Your M2 lists are still there after updating the app.
 - [ ] People tab: add a person, edit their birthday, add a gift idea, tick it bought, swipe it away; adding a duplicate name says "You already have Kate."
 - [ ] Memory tab: search, "Extracted only" filter, edit a value (becomes "Said"), pin a fact, swipe to delete ("Forgotten ...").
