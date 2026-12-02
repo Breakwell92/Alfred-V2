@@ -2,6 +2,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod matching;
+pub mod mcp;
 pub mod store;
 
 use std::sync::Arc;
@@ -23,6 +24,7 @@ pub struct AppState {
 pub fn app(state: AppState) -> Router {
     let protected = Router::new()
         .route("/api/sync", get(sync_placeholder))
+        .nest_service("/mcp", mcp::service(state.pool.clone()))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
