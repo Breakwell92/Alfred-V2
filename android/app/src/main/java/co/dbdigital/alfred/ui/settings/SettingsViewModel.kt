@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import co.dbdigital.alfred.data.AlfredSettings
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.speech.AndroidSpeechOutput
+import co.dbdigital.alfred.speech.VoiceOption
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CalendarInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,7 +21,19 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val repo: SettingsRepository,
     private val calendars: CalendarGateway,
+    private val speech: AndroidSpeechOutput,
 ) : ViewModel() {
+    /** UK voices the TTS engine offers; null until loaded. */
+    val voices = MutableStateFlow<List<VoiceOption>?>(null)
+
+    fun loadVoices() = viewModelScope.launch { voices.value = speech.voices() }
+
+    /** Saves the voice (null = engine default) and plays a sample of it. */
+    fun chooseVoice(name: String?) = viewModelScope.launch {
+        repo.setVoiceName(name)
+        speech.preview(name)
+    }
+
     /** Null until the first value has been read from the store. */
     val settings: StateFlow<AlfredSettings?> =
         repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

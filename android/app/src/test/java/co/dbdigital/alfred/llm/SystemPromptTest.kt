@@ -16,6 +16,13 @@ class SystemPromptTest {
     }
 
     @Test
+    fun staticTellsAlfredNotToSaySir() {
+        val text = SystemPrompt.STATIC
+        assertTrue(text, text.contains("Never call him \"sir\""))
+        assertFalse(text, text.contains("butler"))
+    }
+
+    @Test
     fun staticHasNoTimestamp() {
         assertFalse(Regex("\\d{2}:\\d{2}").containsMatchIn(SystemPrompt.STATIC))
     }

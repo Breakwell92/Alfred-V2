@@ -24,6 +24,8 @@ data class AlfredSettings(
     val model: String,
     val effort: Effort,
     val defaultCalendarId: Long?,
+    /** TextToSpeech voice name; null uses the engine's default UK voice. */
+    val voiceName: String? = null,
 )
 
 class SettingsRepository(
@@ -36,6 +38,7 @@ class SettingsRepository(
             model = p[MODEL] ?: DEFAULT_MODEL,
             effort = p[EFFORT]?.let { v -> Effort.entries.firstOrNull { it.wire == v } } ?: Effort.LOW,
             defaultCalendarId = p[CALENDAR_ID],
+            voiceName = p[VOICE],
         )
     }
 
@@ -73,6 +76,10 @@ class SettingsRepository(
         dataStore.edit { if (id == null) it.remove(CALENDAR_ID) else it[CALENDAR_ID] = id }
     }
 
+    suspend fun setVoiceName(name: String?) {
+        dataStore.edit { if (name.isNullOrBlank()) it.remove(VOICE) else it[VOICE] = name }
+    }
+
     companion object {
         private const val TAG = "Alfred/Settings"
         const val DEFAULT_MODEL = "claude-opus-5-5"
@@ -80,5 +87,6 @@ class SettingsRepository(
         private val MODEL = stringPreferencesKey("model")
         private val EFFORT = stringPreferencesKey("effort")
         private val CALENDAR_ID = longPreferencesKey("default_calendar_id")
+        private val VOICE = stringPreferencesKey("voice_name")
     }
 }
