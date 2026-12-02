@@ -74,7 +74,7 @@ Alfred can use the Rust server in `../server` for lists and extra tools. Start i
 1. Install Tailscale on the phone and sign in to the same tailnet as the Mac.
 2. In Alfred, open Settings → Alfred server.
 3. Enter the `https://<mac>.<tailnet>.ts.net` URL and the token from the server's `.env`.
-4. Tap Save, then Test connection. It should say "Connected".
+4. Tap Save server, then Test connection. It should say "Connected".
 
 If the server is unreachable (Mac asleep, Tailscale off), alarms and calendar keep working and Alfred says the list tools are unavailable.
 

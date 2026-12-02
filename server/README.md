@@ -49,6 +49,10 @@ Without the header, the connection is rejected with 401.
 2. On the Mac, with the server running: `tailscale serve --bg 8787`.
 3. The server is now at `https://<mac>.<tailnet>.ts.net` for your tailnet only, with a valid certificate. Put that URL and the token in the app's Settings.
 
+Never use `tailscale funnel` — it makes the server public.
+
+Use the full `<mac>.<tailnet>.ts.net` name in Alfred; the short MagicDNS name fails the HTTPS certificate check.
+
 The server is unreachable while the Mac sleeps or Tailscale is off. The app copes with this.
 
 ## Moving to Linux
