@@ -1,0 +1,57 @@
+package co.dbdigital.alfred.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class FakeKeyCipher : KeyCipher {
+    override fun encrypt(plain: String): String = plain.reversed()
+    override fun decrypt(cipher: String): String = cipher.reversed()
+}
+
+class SettingsRepositoryTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+    private lateinit var repo: SettingsRepository
+
+    @Before fun setUp() {
+        dataStore = PreferenceDataStoreFactory.create(scope = scope) {
+            File(tmp.newFolder(), "settings.preferences_pb")
+        }
+        repo = SettingsRepository(dataStore, FakeKeyCipher())
+    }
+
+    @After fun tearDown() { scope.cancel() }
+
+    @Test fun defaultsWhenEmpty() = runBlocking {
+        assertEquals(AlfredSettings(null, "claude-opus-5-5", Effort.LOW, null), repo.current())
+    }
+
+    @Test fun apiKeyStoredEncrypted() = runBlocking {
+        repo.setApiKey("sk-test")
+        val raw = dataStore.data.first()[stringPreferencesKey("api_key")]
+        assertNotEquals("sk-test", raw)
+        assertEquals("sk-test", repo.current().apiKey)
+    }
+
+    @Test fun blankApiKeyClears() = runBlocking {
+        repo.setApiKey("sk-test")
+        repo.setApiKey("  ")
+        assertNull(repo.current().apiKey)
+    }
+}
