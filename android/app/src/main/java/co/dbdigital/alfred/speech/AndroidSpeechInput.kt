@@ -1,8 +1,10 @@
 package co.dbdigital.alfred.speech
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +38,14 @@ class AndroidSpeechInput @Inject constructor(
     private var current: SpeechRecognizer? = null
 
     override fun listen(): Flow<SpeechEvent> = callbackFlow {
+        // Recognisers report a missing mic permission inconsistently (often ERROR_CLIENT or
+        // ERROR_AUDIO), so check it ourselves before creating one.
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "RECORD_AUDIO not granted")
+            trySend(SpeechEvent.Error(SpeechErrorKind.PERMISSION_DENIED))
+            close()
+            return@callbackFlow
+        }
         val service = recognitionService()
         if (service == null || !SpeechRecognizer.isRecognitionAvailable(context)) {
             Log.w(TAG, "No usable speech recognition service")

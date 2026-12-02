@@ -117,8 +117,18 @@ class ConversationController(
         data class Failed(val kind: SpeechErrorKind) : Heard
     }
 
+    /** A recogniser that throws (rather than emitting an error) is treated as a listening failure. */
+    private suspend fun listen(followUp: Boolean): Heard = try {
+        listenOnce(followUp)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "Speech input failed", e)
+        Heard.Failed(SpeechErrorKind.OTHER)
+    }
+
     /** In follow-up mode, gives up with [Heard.Silence] if no speech event arrives within the window. */
-    private suspend fun listen(followUp: Boolean): Heard = coroutineScope {
+    private suspend fun listenOnce(followUp: Boolean): Heard = coroutineScope {
         setState(OverlayState.Listening(""))
         val events = input.listen().buffer(Channel.UNLIMITED).produceIn(this)
         try {
@@ -174,15 +184,26 @@ class ConversationController(
     private suspend fun say(text: String) {
         appendTranscript(Role.ASSISTANT, text)
         setState(OverlayState.Speaking(text))
-        output.speak(text)
+        speak(text)
     }
 
     /** Shows and speaks [message], leaves it on screen briefly, then closes. */
     private suspend fun fail(message: String) {
         setState(OverlayState.Error(message))
-        output.speak(message)
+        speak(message)
         delay(ERROR_CLOSE_DELAY_MS)
         finish()
+    }
+
+    /** A text-to-speech failure must not strand the conversation, so it is logged and skipped. */
+    private suspend fun speak(text: String) {
+        try {
+            output.speak(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Speech output failed", e)
+        }
     }
 
     private fun finish() {

@@ -293,4 +293,37 @@ class ConversationControllerTest {
         runCurrent()
         assertEquals(OverlayState.Listening("what ti"), c.ui.value.state)
     }
+
+    @Test
+    fun listenFlowThrowsEndsDone() = runTest {
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> = flow { throw IllegalStateException("recogniser broke") }
+            override fun stop() = Unit
+        }
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider())
+        val closes = countCloses(c)
+
+        c.start()
+        settle()
+        assertEquals(listOf("Sorry, something went wrong listening."), output.spoken)
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun speakThrowsStillCloses() = runTest {
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("hi")))
+        val output = object : SpeechOutput {
+            override suspend fun speak(text: String) = throw IllegalStateException("tts broke")
+            override fun stop() = Unit
+        }
+        val c = controller(input, output, FakeLlmProvider(text("Hello.")))
+        val closes = countCloses(c)
+
+        c.start()
+        settle()
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
 }
