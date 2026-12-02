@@ -22,6 +22,14 @@ class OccurrencesTest {
     }
 
     @Test
+    fun daily_and_weekly_at_0130_keep_0130_after_spring_change() {
+        // The server stores 01:30 on 28 March 2027 (in the gap); an older one stored 02:30.
+        assertEquals(ldt("2027-03-29T01:30"), next("2027-03-20T01:30", "2027-03-28T02:30", "daily"))
+        assertEquals(ldt("2027-03-29T01:30"), next("2027-03-20T01:30", "2027-03-28T01:30", "daily"))
+        assertEquals(ldt("2027-04-04T01:30"), next("2027-03-21T01:30", "2027-03-28T02:30", "weekly"))
+    }
+
+    @Test
     fun weekly_adds_seven_days() {
         assertEquals(ldt("2027-06-10T18:30"), next("2027-06-03T18:30", "2027-06-03T18:30", "weekly"))
     }

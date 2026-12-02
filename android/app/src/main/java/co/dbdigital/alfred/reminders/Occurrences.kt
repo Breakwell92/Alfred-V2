@@ -19,8 +19,9 @@ fun toInstant(local: LocalDateTime): Instant = ZonedDateTime.of(local, ALFRED_ZO
 
 /**
  * First occurrence strictly after [after] (dueLocal itself if still in the future), stepping from [dueLocal]; null for "none".
- * Monthly and yearly take the day of month (clamped to the month's length) and the
- * time of day from [anchorLocal].
+ * Every repeat takes its time of day from [anchorLocal] (so a 01:30 moved to 02:30 by the
+ * spring change goes back to 01:30); monthly and yearly also take its day of month, clamped to
+ * the month's length.
  */
 fun nextOccurrence(
     anchorLocal: LocalDateTime,
@@ -38,8 +39,8 @@ fun nextOccurrence(
 
 private fun step(anchor: LocalDateTime, from: LocalDateTime, repeat: String): LocalDateTime? =
     when (repeat) {
-        "daily" -> from.plusDays(1)
-        "weekly" -> from.plusWeeks(1)
+        "daily" -> from.toLocalDate().plusDays(1).atTime(anchor.toLocalTime())
+        "weekly" -> from.toLocalDate().plusWeeks(1).atTime(anchor.toLocalTime())
         "monthly" -> clampedMonth(anchor, YearMonth.from(from).plusMonths(1))
         "yearly" -> clampedMonth(anchor, YearMonth.from(from).plusYears(1))
         else -> null
