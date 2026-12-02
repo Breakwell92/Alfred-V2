@@ -134,6 +134,45 @@ class SyncApiTest {
         assertTrue("person_id" in fact)
     }
 
+    @Test fun parsesRemindersAndToleratesMissingField() = runBlocking {
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json").setBody(
+                """
+                {"rev":20,"lists":[],"items":[],"people":[],"gift_ideas":[],"facts":[],
+                 "reminders":[{"id":"R1","text":"call mum","anchor_local":"2026-12-25T09:00",
+                    "due_local":"2026-12-25T09:00","due_at":1798189200000,"repeat":"weekly","person_id":"P1",
+                    "snoozed_until":1798192800000,"done_at":null,"rev":20,"created_at":100,"updated_at":200,
+                    "deleted_at":null}]}
+                """.trimIndent(),
+            ),
+        )
+        val pushed = SyncReminder(
+            id = "R9", text = "bins", anchorLocal = "2026-12-03T08:00", dueLocal = "2026-12-03T08:00",
+            dueAt = 1, repeat = "none", doneAt = 5,
+        )
+
+        val r = api.push(base, "tok", PushBatch(since = 3, reminders = listOf(pushed)))
+
+        assertEquals(
+            SyncReminder(
+                "R1", "call mum", "2026-12-25T09:00", "2026-12-25T09:00", 1798189200000, "weekly", "P1",
+                1798192800000, null, 20, 100, 200, null,
+            ),
+            r.reminders!!.single(),
+        )
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        val rem = body["reminders"]!!.jsonArray.single().jsonObject
+        assertEquals("2026-12-03T08:00", rem["due_local"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T08:00", rem["anchor_local"]!!.jsonPrimitive.content)
+        assertEquals("none", rem["repeat"]!!.jsonPrimitive.content)
+        assertEquals(5L, rem["done_at"]!!.jsonPrimitive.long)
+        assertTrue("snoozed_until" in rem && "person_id" in rem && "deleted_at" in rem)
+
+        // An old server omits the field: null, so the engine keeps reminders dirty.
+        server.enqueue(MockResponse().setBody(responseBody))
+        assertNull(api.push(base, "tok", PushBatch(0)).reminders)
+    }
+
     @Test fun m2ResponseHasNoNewCollections() = runBlocking {
         server.enqueue(MockResponse().setBody(responseBody))
 

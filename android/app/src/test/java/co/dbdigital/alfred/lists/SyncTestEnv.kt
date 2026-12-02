@@ -79,3 +79,20 @@ fun serverFact(
     id = id, key = key, value = value, personId = personId, source = source, pinned = pinned, rev = rev,
     createdAt = 10, updatedAt = 10 + rev, deletedAt = deletedAt, mergedInto = mergedInto,
 )
+
+fun serverReminder(
+    id: String,
+    text: String,
+    rev: Long,
+    dueLocal: String = "2026-12-25T09:00",
+    dueAt: Long = 1_000_000L,
+    repeat: String = "none",
+    personId: String? = null,
+    snoozedUntil: Long? = null,
+    doneAt: Long? = null,
+    deletedAt: Long? = null,
+) = SyncReminder(
+    id = id, text = text, anchorLocal = dueLocal, dueLocal = dueLocal, dueAt = dueAt, repeat = repeat,
+    personId = personId, snoozedUntil = snoozedUntil, doneAt = doneAt, rev = rev, createdAt = 10,
+    updatedAt = 10 + rev, deletedAt = deletedAt,
+)

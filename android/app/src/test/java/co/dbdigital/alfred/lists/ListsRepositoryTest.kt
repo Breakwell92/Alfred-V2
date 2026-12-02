@@ -41,7 +41,7 @@ class FakeSyncApi : SyncApi {
     var failWith: Exception? = null
 
     /**
-     * False (default): behaves like an M3 server, which always sends every collection (absent
+     * False (default): behaves like an M4 server, which always sends every collection (absent
      * ones in [handler]'s response are filled with empty lists). True: an M2-shaped response.
      */
     var m2Server = false
@@ -53,12 +53,13 @@ class FakeSyncApi : SyncApi {
         failWith?.let { throw it }
         val response = handler(call)
         return if (m2Server) {
-            response.copy(people = null, giftIdeas = null, facts = null)
+            response.copy(people = null, giftIdeas = null, facts = null, reminders = null)
         } else {
             response.copy(
                 people = response.people ?: emptyList(),
                 giftIdeas = response.giftIdeas ?: emptyList(),
                 facts = response.facts ?: emptyList(),
+                reminders = response.reminders ?: emptyList(),
             )
         }
     }

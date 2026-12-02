@@ -14,6 +14,10 @@ import androidx.room.Transaction
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import co.dbdigital.alfred.reminders.BirthdaySnoozeEntity
+import co.dbdigital.alfred.reminders.NotifiedEntity
+import co.dbdigital.alfred.reminders.ReminderDao
+import co.dbdigital.alfred.reminders.ReminderEntity
 import kotlinx.coroutines.flow.Flow
 
 /** A list as cached from the server. Lists are never edited on the phone in M2. */
@@ -125,7 +129,7 @@ abstract class ListsDao {
 
 /**
  * The phone's cache of the server's data (named for M2's lists; M3 adds people, gift ideas,
- * facts and the extraction queue). Never destructively migrated: Dan's lists live here.
+ * facts and the extraction queue; M4 adds reminders). Never destructively migrated: Dan's lists live here.
  */
 @Database(
     entities = [
@@ -135,8 +139,11 @@ abstract class ListsDao {
         GiftIdeaEntity::class,
         FactEntity::class,
         PendingExtractionEntity::class,
+        ReminderEntity::class,
+        NotifiedEntity::class,
+        BirthdaySnoozeEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -148,6 +155,8 @@ abstract class ListsDatabase : RoomDatabase() {
     abstract fun factsDao(): FactsDao
 
     abstract fun pendingExtractionDao(): PendingExtractionDao
+
+    abstract fun reminderDao(): ReminderDao
 
     abstract fun syncDao(): SyncDao
 
@@ -185,4 +194,24 @@ private val MIGRATION_1_2_SQL = listOf(
     "CREATE INDEX IF NOT EXISTS `index_facts_person_id` ON `facts` (`person_id`)",
     "CREATE TABLE IF NOT EXISTS `pending_extractions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
         "`transcript` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `created_at` INTEGER NOT NULL)",
+)
+
+/**
+ * v2 (M3) to v3 (M4): adds the reminder, notified and birthday snooze tables. The SQL is
+ * Room's own `createSql` from `schemas/.../3.json`. Existing tables are untouched.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_2_3_SQL.forEach(db::execSQL)
+    }
+}
+
+private val MIGRATION_2_3_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `reminders` (`id` TEXT NOT NULL, `text` TEXT NOT NULL, `anchor_local` TEXT NOT NULL, " +
+        "`due_local` TEXT NOT NULL, `due_at` INTEGER NOT NULL, `repeat` TEXT NOT NULL, `person_id` TEXT, " +
+        "`snoozed_until` INTEGER, `done_at` INTEGER, `rev` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+        "`updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, `dirty` INTEGER NOT NULL, `local_version` INTEGER NOT NULL, " +
+        "PRIMARY KEY(`id`))",
+    "CREATE TABLE IF NOT EXISTS `reminder_notified` (`key` TEXT NOT NULL, `fired_at` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+    "CREATE TABLE IF NOT EXISTS `birthday_snooze` (`key` TEXT NOT NULL, `until` INTEGER NOT NULL, PRIMARY KEY(`key`))",
 )
