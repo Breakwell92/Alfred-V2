@@ -532,3 +532,48 @@ async fn later_edit_of_merged_fact_applies_to_canonical() {
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].id, old.id);
 }
+
+#[tokio::test]
+async fn delete_of_merged_fact_deletes_canonical() {
+    let (pool, state) = setup().await;
+    let old = put_fact(&pool, "car_reg", "AB12 CDE").await;
+    let v = push(
+        &state,
+        json!({"since": old.rev, "facts": [fact(F1, "car_reg", "XY34 ZZZ")]}),
+    )
+    .await;
+    let since = v["rev"].as_i64().unwrap();
+    let mut d = fact(F1, "car_reg", "XY34 ZZZ");
+    d["deleted_at"] = json!(1);
+    let v = push(&state, json!({"since": since, "facts": [d.clone()]})).await;
+    assert!(find(&v, "facts", &old.id)["deleted_at"].is_number());
+    assert!(facts::live_facts(&pool).await.unwrap().is_empty());
+    let since = v["rev"].as_i64().unwrap();
+    let v = push(&state, json!({"since": since, "facts": [d]})).await;
+    assert!(arr(&v, "facts").is_empty());
+    assert_eq!(v["rev"], since);
+}
+
+#[tokio::test]
+async fn delete_of_merged_person_deletes_canonical() {
+    let (pool, state) = setup().await;
+    let (kate, since) = merge_kate(&pool, &state).await;
+    people::add_gift_idea(&pool, &kate, "scarf", None)
+        .await
+        .unwrap();
+    let mut f = fact(F1, "kate_shoe_size", "6");
+    f["person_id"] = json!(kate);
+    push(&state, json!({"since": since, "facts": [f]})).await;
+    let since = get(&state, 0).await["rev"].as_i64().unwrap();
+    let mut d = person(P1, "Kate");
+    d["deleted_at"] = json!(1);
+    let v = push(&state, json!({"since": since, "people": [d.clone()]})).await;
+    assert!(find(&v, "people", &kate)["deleted_at"].is_number());
+    assert!(arr(&v, "gift_ideas")[0]["deleted_at"].is_number());
+    assert_eq!(find(&v, "facts", F1)["person_id"], Value::Null);
+    assert!(people::live_people(&pool).await.unwrap().is_empty());
+    let since = v["rev"].as_i64().unwrap();
+    let v = push(&state, json!({"since": since, "people": [d]})).await;
+    assert!(arr(&v, "people").is_empty());
+    assert_eq!(v["rev"], since);
+}

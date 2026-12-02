@@ -120,7 +120,8 @@ async fn touch_person(tx: &mut Tx<'_>, id: &str) -> Result<()> {
 /// renames onto another live person's name is ignored and the server row is re-sent. A new
 /// person whose name matches a live person is merged into them (non-empty pushed fields
 /// win, the surviving name is kept) and the pushed id is stored as a tombstone with
-/// `merged_into` pointing at the survivor, so later references to it are redirected.
+/// `merged_into` pointing at the survivor, so later references to it are redirected; a
+/// later delete of the merged id deletes the survivor.
 pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<Applied> {
     let mut p = pushed.clone();
     p.name = p.name.trim().to_string();
@@ -137,6 +138,14 @@ pub async fn apply_pushed_person(tx: &mut Tx<'_>, pushed: &Person) -> Result<App
         .map(|r| person_from(&r));
     if let Some(cur) = existing {
         if cur.deleted_at.is_some() {
+            // A delete of a merged id deletes the person it was merged into (one hop).
+            if want_deleted
+                && let Some(target) = cur.merged_into.as_deref()
+                && let Some(live) = resolve_person(tx, target).await?
+            {
+                delete_person_in(tx, &live).await?;
+                return Ok(Applied::Applied);
+            }
             return Ok(Applied::IgnoredTombstoned);
         }
         if want_deleted {
@@ -351,13 +360,12 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
     };
     let want_deleted = pushed.deleted_at.is_some();
     let mut existing = fetch_fact(tx, &pushed.id).await?;
-    // An edit of a fact id that was merged into another fact applies to that fact (one hop).
-    // A delete of a merged id stays ignored: the phone's copy is already a tombstone.
-    if !want_deleted
-        && let Some(target) = existing
-            .as_ref()
-            .filter(|f| f.deleted_at.is_some())
-            .and_then(|f| f.merged_into.clone())
+    // An edit or delete of a fact id that was merged into another fact applies to that
+    // fact (one hop). Once the survivor is tombstoned, the merged id is plain ignored.
+    if let Some(target) = existing
+        .as_ref()
+        .filter(|f| f.deleted_at.is_some())
+        .and_then(|f| f.merged_into.clone())
         && let Some(canon) = fetch_fact(tx, &target).await?
         && canon.deleted_at.is_none()
     {
