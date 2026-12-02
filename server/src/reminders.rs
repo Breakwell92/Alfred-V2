@@ -56,9 +56,15 @@ pub(crate) fn reminder_from(r: &SqliteRow) -> Reminder {
     }
 }
 
-/// When the reminder next fires: the earlier of `snoozed_until` and `due_at` when snoozed.
+/// When the reminder next fires. A snooze wins for a one-off reminder (even past its due
+/// time); for a repeating one the earlier of `snoozed_until` and `due_at`, so a long snooze
+/// never skips the next occurrence. No snooze: `due_at`.
 pub fn fire_at(r: &Reminder) -> i64 {
-    r.snoozed_until.map_or(r.due_at, |s| s.min(r.due_at))
+    match r.snoozed_until {
+        Some(s) if r.repeat == "none" => s,
+        Some(s) => s.min(r.due_at),
+        None => r.due_at,
+    }
 }
 
 pub async fn add_reminder(
@@ -143,7 +149,9 @@ pub async fn get_reminder(pool: &SqlitePool, id: &str) -> Result<Option<Reminder
 pub async fn live_reminders(pool: &SqlitePool) -> Result<Vec<Reminder>> {
     let rows = sqlx::query(
         "SELECT * FROM reminders WHERE deleted_at IS NULL AND done_at IS NULL
-         ORDER BY MIN(COALESCE(snoozed_until, due_at), due_at), created_at, id",
+         ORDER BY CASE WHEN repeat = 'none' THEN COALESCE(snoozed_until, due_at)
+                      ELSE MIN(COALESCE(snoozed_until, due_at), due_at) END,
+                  created_at, id",
     )
     .fetch_all(pool)
     .await?;

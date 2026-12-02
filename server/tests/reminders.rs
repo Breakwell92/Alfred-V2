@@ -71,7 +71,7 @@ async fn bad_repeat_refused() {
 }
 
 #[tokio::test]
-async fn snooze_sets_until_and_fire_at_is_min() {
+async fn snooze_sets_until_and_repeating_fire_at_is_min() {
     let pool = open_memory_db().await.unwrap();
     let r = reminders::add_reminder(
         &pool,
@@ -93,6 +93,36 @@ async fn snooze_sets_until_and_fire_at_is_min() {
         .unwrap();
     assert_eq!(reminders::fire_at(&s), r.due_at - 1000);
     assert!(reminders::snooze(&pool, "nope", 1).await.is_err());
+}
+
+#[tokio::test]
+async fn one_off_fire_at_is_the_snooze_time_even_when_overdue() {
+    let pool = open_memory_db().await.unwrap();
+    let r = reminders::add_reminder(
+        &pool,
+        London,
+        new("x", "2027-01-16T09:00", "none", None),
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert_eq!(reminders::fire_at(&r), r.due_at);
+    // Snoozed from after it was due: fires at the snooze time, not the past due time.
+    let later = r.due_at + 3_600_000;
+    let s = reminders::snooze(&pool, &r.id, later).await.unwrap();
+    assert_eq!(reminders::fire_at(&s), later);
+    // And an earlier one-off with no snooze sorts after it by snooze time.
+    let other = reminders::add_reminder(
+        &pool,
+        London,
+        new("y", "2027-01-16T09:30", "none", None),
+        NOW,
+    )
+    .await
+    .unwrap();
+    let live = reminders::live_reminders(&pool).await.unwrap();
+    assert_eq!(live[0].id, other.id); // 09:30 fires before the snoozed 10:00
+    assert_eq!(live[1].id, r.id);
 }
 
 #[tokio::test]

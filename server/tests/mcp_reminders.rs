@@ -437,3 +437,28 @@ async fn tools_list_contains_five_new_tools_with_strict_safe_schemas() {
         "Local date and time in Europe/London as YYYY-MM-DDTHH:MM, e.g. 2027-01-05T16:00"
     );
 }
+
+#[tokio::test]
+async fn snoozing_an_overdue_one_off_moves_it_to_the_snooze_time() {
+    let mut c = client().await;
+    seed(
+        &c,
+        "call the garage",
+        "2026-12-01T16:00",
+        "none",
+        "2026-11-30T09:00",
+    )
+    .await;
+    assert_eq!(
+        c.ok("list_reminders", json!({})).await,
+        "Overdue: call the garage, yesterday at 4pm."
+    );
+    assert_eq!(
+        c.ok("snooze_reminder", json!({"reminder": "garage"})).await,
+        "Snoozed until 11am."
+    );
+    assert_eq!(
+        c.ok("list_reminders", json!({})).await,
+        "call the garage, today at 11am."
+    );
+}
