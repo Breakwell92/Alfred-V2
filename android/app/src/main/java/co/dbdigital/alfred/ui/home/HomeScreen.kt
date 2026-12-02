@@ -147,6 +147,13 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
                 status.isDefaultAssistant == true,
                 "Set as digital assistant",
             ) { context.openAssistantSettings() }
+            SetupRow(
+                "Alfred server",
+                "So Alfred can keep your lists.",
+                status.serverConfigured,
+                "Add server",
+                onOpenSettings,
+            )
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

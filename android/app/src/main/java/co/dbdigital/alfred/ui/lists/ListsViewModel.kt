@@ -7,6 +7,7 @@ import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.lists.ItemEntity
 import co.dbdigital.alfred.lists.ListSummary
 import co.dbdigital.alfred.lists.ListsRepository
+import co.dbdigital.alfred.lists.SyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,8 @@ data class OverviewState(
     val lists: List<ListSummary> = emptyList(),
     /** The last sync failed, so what is shown is the saved copy. */
     val offline: Boolean = false,
+    /** The server rejected the token, so edits cannot sync until it is fixed in Settings. */
+    val tokenRejected: Boolean = false,
 )
 
 @HiltViewModel
@@ -33,9 +36,15 @@ class ListsViewModel @Inject constructor(
     val state: StateFlow<OverviewState> = combine(
         settings.settings.map { !it.serverUrl.isNullOrBlank() && !it.serverToken.isNullOrBlank() },
         repo.lists(),
-        repo.lastSyncFailed,
-    ) { configured, lists, failed ->
-        OverviewState(loaded = true, configured = configured, lists = lists, offline = configured && failed)
+        repo.lastSyncResult,
+    ) { configured, lists, result ->
+        OverviewState(
+            loaded = true,
+            configured = configured,
+            lists = lists,
+            offline = configured && result == SyncResult.Offline,
+            tokenRejected = configured && result == SyncResult.AuthFailed,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewState())
 
     init {

@@ -37,6 +37,11 @@ class ListsRepository(
     /** True when the most recent sync attempt failed (offline, rejected or unauthorised). */
     val lastSyncFailed: StateFlow<Boolean> = _lastSyncFailed.asStateFlow()
 
+    private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
+
+    /** The outcome of the most recent sync attempt; null before the first one. */
+    val lastSyncResult: StateFlow<SyncResult?> = _lastSyncResult.asStateFlow()
+
     fun lists(): Flow<List<ListSummary>> = dao.listSummaries()
 
     fun items(listId: String): Flow<List<ItemEntity>> = dao.liveItems(listId)
@@ -67,6 +72,7 @@ class ListsRepository(
     suspend fun sync(): SyncResult = syncLock.withLock {
         val (url, token) = serverConfig() ?: run {
             _lastSyncFailed.value = false
+            _lastSyncResult.value = SyncResult.NotConfigured
             return@withLock SyncResult.NotConfigured
         }
         val result = try {
@@ -89,6 +95,7 @@ class ListsRepository(
             SyncResult.Offline
         }
         _lastSyncFailed.value = result != SyncResult.Ok
+        _lastSyncResult.value = result
         result
     }
 

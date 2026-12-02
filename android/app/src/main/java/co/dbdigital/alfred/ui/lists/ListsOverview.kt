@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 const val NOT_CONFIGURED_MESSAGE = "Connect the Alfred server in Settings to see your lists."
 const val NO_LISTS_MESSAGE = "No lists yet. Ask Alfred to create one."
+const val TOKEN_REJECTED_NOTE = "The Alfred server rejected the token. Check it in Settings."
 const val OFFLINE_NOTE = "Offline. Showing saved lists."
 
 /** The lists section of the home screen. */
@@ -29,6 +30,7 @@ fun ListsOverview(onOpenList: (String) -> Unit, vm: ListsViewModel = hiltViewMod
             !state.loaded -> Unit
             !state.configured -> Text(NOT_CONFIGURED_MESSAGE, style = MaterialTheme.typography.bodyMedium)
             else -> {
+                if (state.tokenRejected) Text(TOKEN_REJECTED_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (state.offline) Text(OFFLINE_NOTE, style = MaterialTheme.typography.bodySmall)
                 if (state.lists.isEmpty()) Text(NO_LISTS_MESSAGE, style = MaterialTheme.typography.bodyMedium)
                 state.lists.forEach { list ->

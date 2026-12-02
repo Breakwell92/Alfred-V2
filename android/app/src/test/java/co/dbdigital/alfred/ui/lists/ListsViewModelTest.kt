@@ -12,6 +12,7 @@ import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.lists.FakeSyncApi
 import co.dbdigital.alfred.lists.ListsDatabase
 import co.dbdigital.alfred.lists.ListsRepository
+import co.dbdigital.alfred.lists.SyncAuthException
 import co.dbdigital.alfred.lists.SyncItem
 import co.dbdigital.alfred.lists.SyncList
 import co.dbdigital.alfred.lists.SyncResponse
@@ -106,6 +107,16 @@ class ListsViewModelTest {
 
         val state = await { vm.state.first { it.loaded && it.offline } }
         assertEquals(true, state.configured)
+    }
+
+    @Test fun overviewShowsTokenRejectedOnAuthFailure() {
+        configure()
+        api.failWith = SyncAuthException()
+
+        val vm = ListsViewModel(repo, settings)
+
+        val state = await { vm.state.first { it.loaded && it.tokenRejected } }
+        assertFalse(state.offline)
     }
 
     @Test fun tickCallsSetDone() {

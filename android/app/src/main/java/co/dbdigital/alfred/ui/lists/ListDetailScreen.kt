@@ -70,6 +70,7 @@ fun ListDetailScreen(onBack: () -> Unit, vm: ListDetailViewModel = hiltViewModel
                 )
                 SwipeToDismissBox(
                     state = dismiss,
+                    enableDismissFromStartToEnd = false,
                     backgroundContent = {
                         Row(
                             Modifier.fillMaxSize().padding(horizontal = 16.dp),

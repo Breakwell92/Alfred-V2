@@ -9,7 +9,7 @@ data class SetupStatus(
     val calendarGranted: Boolean,
     val apiKeySet: Boolean,
     val isDefaultAssistant: Boolean?,
-    val serverConfigured: Boolean = true,
+    val serverConfigured: Boolean,
 ) {
     /** Everything is in place; an unknown default-assistant state does not hold setup back. */
     val complete: Boolean
