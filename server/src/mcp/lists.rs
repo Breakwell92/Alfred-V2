@@ -102,24 +102,30 @@ impl Alfred {
         }
     }
 
-    /// Resolves an item by its number in the open-items order, or by fuzzy text.
+    /// Resolves an item. A number indexes the open items in position order (the
+    /// numbering `list_items` shows). Text matches open items first, then falls back
+    /// to ticked-off items when no open item matches.
     async fn resolve_item(&self, list: &List, query: &str) -> Result<Item, String> {
-        let items = store::open_items(&self.pool, &list.id, false)
+        let all = store::open_items(&self.pool, &list.id, true)
             .await
             .map_err(internal)?;
+        let (open, done): (Vec<Item>, Vec<Item>) = all.into_iter().partition(|i| !i.done);
         let query = query.trim();
         if let Ok(n) = query.trim_end_matches('.').parse::<usize>() {
             return n
                 .checked_sub(1)
-                .and_then(|i| items.get(i))
+                .and_then(|i| open.get(i))
                 .cloned()
                 .ok_or_else(|| format!("{} has no item {n}.", list.name));
         }
-        match find(query, &items, |i| &i.text) {
-            Match::One(i) => Ok(i.clone()),
-            Match::Ambiguous(hits) => Err(did_you_mean(&hits, |i: &Item| &i.text)),
-            Match::None => Err(format!("There's no {query} on {}.", list.name)),
+        for pool in [&open, &done] {
+            match find(query, pool, |i| &i.text) {
+                Match::One(i) => return Ok(i.clone()),
+                Match::Ambiguous(hits) => return Err(did_you_mean(&hits, |i: &Item| &i.text)),
+                Match::None => {}
+            }
         }
+        Err(format!("There's no {query} on {}.", list.name))
     }
 }
 
@@ -174,31 +180,14 @@ impl Alfred {
     }
 
     #[tool(
-        description = "Read the items on a list, numbered. Ticked-off items are hidden unless include_done is true."
+        description = "Read the items on a list. Open items are numbered; with include_done true, ticked-off items follow unnumbered."
     )]
     async fn list_items(&self, Parameters(args): Parameters<ListItemsArgs>) -> Reply {
         let list = self.resolve_list(&args.list).await?;
         let items = store::open_items(&self.pool, &list.id, args.include_done.unwrap_or(false))
             .await
             .map_err(internal)?;
-        if items.is_empty() {
-            return Ok(format!("{} is empty.", list.name));
-        }
-        let parts: Vec<String> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let mut s = format!("{}. {}", i + 1, item.text);
-                if let Some(due) = &item.due_date {
-                    s.push_str(&due_suffix(due));
-                }
-                if item.done {
-                    s.push_str(" (done)");
-                }
-                s
-            })
-            .collect();
-        Ok(format!("{}: {}", list.name, parts.join(", ")))
+        Ok(items_sentence(&list.name, &items))
     }
 
     #[tool(
@@ -207,6 +196,9 @@ impl Alfred {
     async fn complete_item(&self, Parameters(args): Parameters<ItemArgs>) -> Reply {
         let list = self.resolve_list(&args.list).await?;
         let item = self.resolve_item(&list, &args.item).await?;
+        if item.done {
+            return Ok(format!("{} is already ticked off.", item.text));
+        }
         store::set_done(&self.pool, &item.id, true)
             .await
             .map_err(internal)?;
@@ -224,6 +216,41 @@ impl Alfred {
             .map_err(internal)?;
         Ok(format!("Removed {} from {}.", item.text, list.name))
     }
+}
+
+/// "Shopping: 1. eggs, 2. bread (due Fri 5 Dec). Done: milk."
+/// Open items are numbered first (the same numbers as the default view, which
+/// `resolve_item` uses); done items follow unnumbered.
+fn items_sentence(list: &str, items: &[Item]) -> String {
+    if items.is_empty() {
+        return format!("{list} is empty.");
+    }
+    let open: Vec<String> = items
+        .iter()
+        .filter(|i| !i.done)
+        .enumerate()
+        .map(|(n, item)| {
+            let due = item.due_date.as_deref().map(due_suffix).unwrap_or_default();
+            format!("{}. {}{due}", n + 1, item.text)
+        })
+        .collect();
+    let done: Vec<&str> = items
+        .iter()
+        .filter(|i| i.done)
+        .map(|i| i.text.as_str())
+        .collect();
+    let mut s = if open.is_empty() {
+        format!("{list} has nothing open.")
+    } else {
+        format!("{list}: {}", open.join(", "))
+    };
+    if !done.is_empty() {
+        if !open.is_empty() {
+            s.push('.');
+        }
+        s.push_str(&format!(" Done: {}.", done.join(", ")));
+    }
+    s
 }
 
 /// "Created the Shopping list." — without doubling "list" when the name already ends in it.

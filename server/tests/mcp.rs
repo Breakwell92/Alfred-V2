@@ -364,3 +364,103 @@ async fn mcp_requires_token() {
             .is_empty()
     );
 }
+
+async fn shopping_with(c: &mut Client, items: &[&str]) {
+    c.ok("create_list", json!({"name": "Shopping"})).await;
+    for item in items {
+        c.ok("add_item", json!({"list": "Shopping", "text": item}))
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn numbers_match_after_include_done_listing() {
+    let mut c = Client::connect().await;
+    shopping_with(&mut c, &["milk", "eggs", "bread"]).await;
+    assert_eq!(
+        c.ok("complete_item", json!({"list": "Shopping", "item": "1"}))
+            .await,
+        "Ticked off milk."
+    );
+    assert_eq!(
+        c.ok(
+            "list_items",
+            json!({"list": "Shopping", "include_done": true})
+        )
+        .await,
+        "Shopping: 1. eggs, 2. bread. Done: milk."
+    );
+    assert_eq!(
+        c.ok("remove_item", json!({"list": "Shopping", "item": "2"}))
+            .await,
+        "Removed bread from Shopping."
+    );
+    assert_eq!(
+        c.ok(
+            "list_items",
+            json!({"list": "Shopping", "include_done": true})
+        )
+        .await,
+        "Shopping: 1. eggs. Done: milk."
+    );
+}
+
+#[tokio::test]
+async fn remove_done_item_by_text() {
+    let mut c = Client::connect().await;
+    shopping_with(&mut c, &["milk", "eggs"]).await;
+    c.ok("complete_item", json!({"list": "Shopping", "item": "milk"}))
+        .await;
+    assert_eq!(
+        c.ok("remove_item", json!({"list": "Shopping", "item": "milk"}))
+            .await,
+        "Removed milk from Shopping."
+    );
+    assert_eq!(
+        c.ok(
+            "list_items",
+            json!({"list": "Shopping", "include_done": true})
+        )
+        .await,
+        "Shopping: 1. eggs"
+    );
+}
+
+#[tokio::test]
+async fn complete_already_done_says_so() {
+    let mut c = Client::connect().await;
+    shopping_with(&mut c, &["milk"]).await;
+    c.ok("complete_item", json!({"list": "Shopping", "item": "milk"}))
+        .await;
+    assert_eq!(
+        c.ok("complete_item", json!({"list": "Shopping", "item": "milk"}))
+            .await,
+        "milk is already ticked off."
+    );
+    assert_eq!(
+        c.ok(
+            "list_items",
+            json!({"list": "Shopping", "include_done": true})
+        )
+        .await,
+        "Shopping has nothing open. Done: milk."
+    );
+}
+
+#[tokio::test]
+async fn get_and_delete_mcp_with_session_but_no_token_are_401() {
+    let c = Client::connect().await;
+    let session = c.session.clone().unwrap();
+    for method in ["GET", "DELETE"] {
+        let req = Request::builder()
+            .method(method)
+            .uri("/mcp")
+            .header("host", "127.0.0.1:8787")
+            .header("accept", "text/event-stream")
+            .header("mcp-session-id", &session)
+            .body(Body::empty())
+            .unwrap();
+        let res = c.router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{method}");
+    }
+}
