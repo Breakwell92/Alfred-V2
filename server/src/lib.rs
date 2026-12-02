@@ -4,6 +4,7 @@ pub mod config;
 pub mod db;
 pub mod matching;
 pub mod mcp;
+pub mod people;
 pub mod store;
 
 use std::sync::Arc;

@@ -2,6 +2,7 @@
 //! Every reply is a short spoken sentence; failures are tool results with `isError`.
 
 mod lists;
+mod people;
 mod system;
 
 use std::sync::Arc;
@@ -26,7 +27,7 @@ impl Alfred {
     pub fn new(pool: SqlitePool) -> Self {
         Self {
             pool,
-            tool_router: Self::system_router() + Self::lists_router(),
+            tool_router: Self::system_router() + Self::lists_router() + Self::people_router(),
         }
     }
 }

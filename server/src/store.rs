@@ -38,18 +38,18 @@ pub enum CreateOutcome {
     Exists(List),
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
-async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
+pub(crate) async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
     let rev: i64 =
         sqlx::query_scalar("UPDATE meta SET value = value + 1 WHERE key = 'rev' RETURNING value")
             .fetch_one(&mut **tx)
