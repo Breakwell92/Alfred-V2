@@ -152,8 +152,9 @@ class McpToolSourceTest {
         assertFalse(s.usedListTool.value)
         assertEquals(ToolResult(listOf("ok:ping")), s.callTool("ping", buildJsonObject { }))
         assertTrue(s.usedListTool.value)
-        s.resetUsedListTool()
+        assertTrue(s.consumeUsedListTool())
         assertFalse(s.usedListTool.value)
+        assertFalse(s.consumeUsedListTool())
     }
 
     @Test

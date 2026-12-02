@@ -15,4 +15,8 @@ class HomeViewModel @Inject constructor(repo: SettingsRepository) : ViewModel() 
     val apiKeySet: StateFlow<Boolean> = repo.settings
         .map { !it.apiKey.isNullOrBlank() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val serverConfigured: StateFlow<Boolean> = repo.settings
+        .map { !it.serverUrl.isNullOrBlank() && !it.serverToken.isNullOrBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 }

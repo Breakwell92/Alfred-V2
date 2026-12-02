@@ -9,7 +9,12 @@ data class SetupStatus(
     val calendarGranted: Boolean,
     val apiKeySet: Boolean,
     val isDefaultAssistant: Boolean?,
-)
+    val serverConfigured: Boolean = true,
+) {
+    /** Everything is in place; an unknown default-assistant state does not hold setup back. */
+    val complete: Boolean
+        get() = micGranted && calendarGranted && apiKeySet && isDefaultAssistant != false && serverConfigured
+}
 
 /** Compares the flattened `voice_interaction_service` component's package with ours. */
 fun isOurAssistant(flattenedComponent: String?, ourPackage: String): Boolean? {

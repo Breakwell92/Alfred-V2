@@ -17,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -42,7 +43,7 @@ class McpToolSource(
 
     private val _usedListTool = MutableStateFlow(false)
 
-    /** True once any remote call has been answered; cleared with [resetUsedListTool]. */
+    /** True once any remote call has been answered; cleared by [consumeUsedListTool]. */
     val usedListTool: StateFlow<Boolean> = _usedListTool.asStateFlow()
 
     private val lock = Any()
@@ -114,9 +115,8 @@ class McpToolSource(
         }
     }
 
-    fun resetUsedListTool() {
-        _usedListTool.value = false
-    }
+    /** Returns whether a remote call was answered since the last consume, and clears the flag. */
+    fun consumeUsedListTool(): Boolean = _usedListTool.getAndUpdate { false }
 
     /** Fetches tools for generation [gen]; results from a superseded generation are discarded. */
     private suspend fun load(gen: Long) {
