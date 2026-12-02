@@ -14,7 +14,8 @@ class SyncStateStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[SINCE] = rev }
     }
 
-    private companion object {
+    companion object {
+        /** Also cleared by [co.dbdigital.alfred.data.SettingsRepository.setServer] when the URL changes. */
         val SINCE = longPreferencesKey("lists_since")
     }
 }

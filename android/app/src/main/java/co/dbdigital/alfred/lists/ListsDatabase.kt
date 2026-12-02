@@ -136,7 +136,7 @@ abstract class ListsDao {
     /**
      * Applies a successful push: every pushed row is confirmed (dirty cleared) unless it was
      * edited again after the push started, then the response rows replace local rows that
-     * are not dirty.
+     * are not dirty. An incoming tombstone replaces even a dirty row (and so clears dirty).
      */
     @Transaction
     open suspend fun applySyncResult(
@@ -151,6 +151,9 @@ abstract class ListsDao {
             when {
                 local == null -> upsertItem(incoming)
                 !local.dirty -> upsertItem(incoming.copy(localVersion = local.localVersion))
+                // A server tombstone always wins: the server ignores later pushes to a deleted
+                // item and won't send the tombstone again once `since` moves past it.
+                incoming.deletedAt != null -> upsertItem(incoming.copy(localVersion = local.localVersion))
             }
         }
     }

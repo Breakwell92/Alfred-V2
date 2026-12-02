@@ -34,12 +34,16 @@ class SyncWorker @AssistedInject constructor(
     }
 }
 
-/** Enqueues the unique one-off sync job, waiting for connectivity; an already-queued job is kept. */
+/**
+ * Enqueues the unique one-off sync job, waiting for connectivity. A job queued while another
+ * is running is appended after it, so an edit made mid-sync still gets its own sync; a failed
+ * or cancelled chain is replaced.
+ */
 class WorkManagerSyncScheduler(private val context: Context) : SyncScheduler {
     override fun enqueue() {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(SyncWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(SyncWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 }

@@ -104,4 +104,21 @@ class SettingsRepositoryTest {
         assertNull(s.serverToken)
         assertEquals("https://mac.tail.ts.net", s.serverUrl)
     }
+
+    @Test fun changingServerUrlResetsSince() = runBlocking {
+        val syncState = co.dbdigital.alfred.lists.SyncStateStore(dataStore)
+        repo.setServer("https://a.tail.ts.net", "t1")
+        syncState.setSince(42)
+
+        repo.setServer("https://a.tail.ts.net", "t2")
+        assertEquals("same URL keeps since", 42L, syncState.since())
+
+        repo.setServer("https://b.tail.ts.net", "t2")
+        assertEquals(0L, syncState.since())
+        assertEquals("https://b.tail.ts.net", repo.current().serverUrl)
+
+        syncState.setSince(7)
+        repo.setServer(null, null)
+        assertEquals("clearing the server resets since", 0L, syncState.since())
+    }
 }

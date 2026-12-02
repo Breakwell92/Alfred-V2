@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import co.dbdigital.alfred.lists.SyncStateStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -86,12 +87,18 @@ class SettingsRepository(
         dataStore.edit { if (name.isNullOrBlank()) it.remove(VOICE) else it[VOICE] = name }
     }
 
-    /** Saves the server URL (expected already normalised) and token; blank values clear them. */
+    /**
+     * Saves the server URL (expected already normalised) and token; blank values clear them.
+     * A different URL resets the lists sync position so the next sync pulls everything from
+     * the new server (the local cache is kept).
+     */
     suspend fun setServer(url: String?, token: String?) {
         val u = url?.trim()
         val t = token?.trim()
         dataStore.edit {
-            if (u.isNullOrEmpty()) it.remove(SERVER_URL) else it[SERVER_URL] = u
+            val newUrl = u?.takeIf { v -> v.isNotEmpty() }
+            if (it[SERVER_URL] != newUrl) it.remove(SyncStateStore.SINCE)
+            if (newUrl == null) it.remove(SERVER_URL) else it[SERVER_URL] = newUrl
             if (t.isNullOrEmpty()) it.remove(SERVER_TOKEN) else it[SERVER_TOKEN] = cipher.encrypt(t)
         }
     }

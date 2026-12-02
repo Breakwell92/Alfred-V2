@@ -292,4 +292,32 @@ class ListsRepositoryTest {
 
         assertEquals(listOf("milk" to 5.0, "bread" to 6.0), repo.items("L1").first().map { it.text to it.position })
     }
+
+    @Test fun incomingTombstoneWinsOverDirtyLocalRow() = runBlocking {
+        api.handler = { SyncResponse(2, listOf(shopping), listOf(serverItem("I1", "milk", 2))) }
+        repo.sync()
+        repo.setDone("I1", true)
+
+        // The item was deleted on the server; the edit is made again mid-push so the row is
+        // still dirty when the tombstone arrives. The tombstone must win, or `since` moves
+        // past it and the item lingers forever.
+        var first = true
+        api.handler = { c ->
+            if (first) {
+                first = false
+                repo.setDone("I1", false)
+                SyncResponse(3, emptyList(), listOf(serverItem("I1", "milk", 3, deletedAt = 99)))
+            } else {
+                // Like the real server: the push to a tombstoned item is ignored and the
+                // tombstone (rev 3 <= since) is not sent again.
+                SyncResponse(3, emptyList(), emptyList())
+            }
+        }
+        assertEquals(SyncResult.Ok, repo.sync())
+
+        assertTrue(repo.items("L1").first().isEmpty())
+        val row = db.listsDao().item("I1")!!
+        assertEquals(99L, row.deletedAt)
+        assertFalse(row.dirty)
+    }
 }

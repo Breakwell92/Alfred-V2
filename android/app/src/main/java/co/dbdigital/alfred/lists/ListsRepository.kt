@@ -71,7 +71,7 @@ class ListsRepository(
         }
         val result = try {
             // Rows edited while a push was in flight stay dirty; push them again straight
-            // away (bounded), since the unique KEEP job won't be re-enqueued while running.
+            // away (bounded) rather than waiting for the follow-up job.
             var round = 0
             do {
                 pushOnce(url, token)
