@@ -8,6 +8,7 @@ import co.dbdigital.alfred.reminders.ReminderRepository
 import co.dbdigital.alfred.reminders.toInstant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -143,5 +144,36 @@ class RemindersViewModelTest {
 
         assertEquals(listOf("keep"), await { vm.rows.first { it.size == 1 } }.map { it.text })
         assertNotNull(await { repo.get("A") }!!.deletedAt)
+    }
+
+    @Test fun tapRepeating_replansAlarmViaObserver() {
+        seed(reminder("A", "bins", "2026-12-01T09:00", repeat = "weekly"))
+        val alarms = object : co.dbdigital.alfred.reminders.Alarms {
+            val set = java.util.concurrent.CopyOnWriteArrayList<co.dbdigital.alfred.reminders.Planned>()
+            override fun set(planned: co.dbdigital.alfred.reminders.Planned) { set.add(planned) }
+            override fun cancel(key: String) {}
+        }
+        val keys = object : co.dbdigital.alfred.reminders.PlannedKeys {
+            var saved = emptySet<String>()
+            override fun load() = saved
+            override fun save(keys: Set<String>) { saved = keys }
+        }
+        val people = co.dbdigital.alfred.people.PeopleRepository(env.db.peopleDao(), env.engine, clock = { env.now })
+        val scheduler = co.dbdigital.alfred.reminders.ReminderScheduler(repo, people, alarms, keys, clock = { now })
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+        try {
+            scheduler.observe(scope)
+            val vm = vm()
+            await { vm.rows.first { it.size == 1 } }
+
+            vm.tap("A")
+
+            val expected = toInstant(LocalDateTime.parse("2026-12-08T09:00")).toEpochMilli()
+            await {
+                while (alarms.set.none { it.at.toEpochMilli() == expected }) kotlinx.coroutines.delay(50)
+            }
+        } finally {
+            scope.cancel()
+        }
     }
 }

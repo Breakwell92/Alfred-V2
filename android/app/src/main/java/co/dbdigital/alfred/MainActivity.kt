@@ -49,7 +49,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedTab = tabFrom(intent)
+        // Only a fresh launch honours the extra; a recreation (rotation, theme) must not bounce back.
+        if (savedInstanceState == null) requestedTab = tabFrom(intent)
+        intent?.removeExtra(ReminderNotifier.EXTRA_OPEN_TAB)
         setContent {
             AlfredTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         requestedTab = tabFrom(intent)
+        intent.removeExtra(ReminderNotifier.EXTRA_OPEN_TAB)
     }
 
     private fun tabFrom(intent: Intent?): String? = intent?.getStringExtra(ReminderNotifier.EXTRA_OPEN_TAB)
