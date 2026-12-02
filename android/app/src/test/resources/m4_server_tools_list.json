@@ -456,7 +456,7 @@
       "name": "remove_item"
     },
     {
-      "description": "Snooze a reminder, found by its text, for a number of minutes (default 60).",
+      "description": "Snooze a reminder, found by its text, for a number of minutes (default 60). A one-off reminder not yet due is put off from its own time; anything else from now.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {

@@ -248,7 +248,7 @@ impl Alfred {
     }
 
     #[tool(
-        description = "Snooze a reminder, found by its text, for a number of minutes (default 60)."
+        description = "Snooze a reminder, found by its text, for a number of minutes (default 60). A one-off reminder not yet due is put off from its own time; anything else from now."
     )]
     async fn snooze_reminder(&self, Parameters(args): Parameters<SnoozeArgs>) -> Reply {
         let minutes = args.minutes.unwrap_or(DEFAULT_SNOOZE_MINUTES);
@@ -256,11 +256,25 @@ impl Alfred {
             return Err("Snooze for at least a minute.".to_string());
         }
         let now = self.now_ms();
+        let r = self.resolve_reminder(&args.reminder).await?;
+        // A one-off not yet due is put off from when it would go off; anything else from now.
+        let from = if r.repeat == "none" {
+            fire_at(&r).max(now)
+        } else {
+            now
+        };
         let until = minutes
             .checked_mul(60_000)
-            .and_then(|ms| now.checked_add(ms))
+            .and_then(|ms| from.checked_add(ms))
             .ok_or("That's too long to snooze.")?;
-        let r = self.resolve_reminder(&args.reminder).await?;
+        if r.repeat != "none" && until >= r.due_at {
+            // A repeating reminder fires at the earlier of its snooze and its next time, so
+            // this snooze would never take effect.
+            return Ok(format!(
+                "It already comes up {}.",
+                spoken_when(r.due_at, now, self.tz)
+            ));
+        }
         reminders::snooze(&self.pool, &r.id, until)
             .await
             .map_err(internal)?;

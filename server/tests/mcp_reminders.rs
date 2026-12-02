@@ -282,7 +282,7 @@ async fn cancel_unknown_reply() {
 }
 
 #[tokio::test]
-async fn snooze_default_60() {
+async fn snooze_default_60_counts_from_a_future_one_off_fire_time() {
     let mut c = client().await;
     seed(
         &c,
@@ -292,19 +292,21 @@ async fn snooze_default_60() {
         "2026-11-30T09:00",
     )
     .await;
+    // Due at 4pm, snoozed at 10am: an hour after it would have gone off.
     assert_eq!(
         c.ok("snooze_reminder", json!({"reminder": "garage"})).await,
-        "Snoozed until 11am."
+        "Snoozed until 5pm."
     );
     let live = reminders::live_reminders(&c.pool).await.unwrap();
-    assert_eq!(live[0].snoozed_until, Some(now() + 60 * 60_000));
+    assert_eq!(live[0].snoozed_until, Some(at("2026-12-02T17:00")));
+    // Snoozed again: from the snoozed fire time.
     assert_eq!(
         c.ok(
             "snooze_reminder",
             json!({"reminder": "garage", "minutes": 420})
         )
         .await,
-        "Snoozed until 5pm."
+        "Snoozed until tomorrow at 12am."
     );
     let (text, err) = c
         .call(
@@ -314,6 +316,59 @@ async fn snooze_default_60() {
         .await;
     assert!(err);
     assert_eq!(text, "Snooze for at least a minute.");
+}
+
+#[tokio::test]
+async fn snoozing_a_repeating_reminder_counts_from_now() {
+    let mut c = client().await;
+    seed(
+        &c,
+        "take pills",
+        "2026-12-02T16:00",
+        "daily",
+        "2026-11-30T09:00",
+    )
+    .await;
+    assert_eq!(
+        c.ok("snooze_reminder", json!({"reminder": "pills"})).await,
+        "Snoozed until 11am."
+    );
+    let live = reminders::live_reminders(&c.pool).await.unwrap();
+    assert_eq!(live[0].snoozed_until, Some(at("2026-12-02T11:00")));
+}
+
+#[tokio::test]
+async fn snoozing_a_repeating_reminder_past_its_next_time_changes_nothing() {
+    let mut c = client().await;
+    seed(
+        &c,
+        "take pills",
+        "2026-12-03T09:00",
+        "daily",
+        "2026-11-30T09:00",
+    )
+    .await;
+    assert_eq!(
+        c.ok(
+            "snooze_reminder",
+            json!({"reminder": "pills", "minutes": 1440})
+        )
+        .await,
+        "It already comes up tomorrow at 9am."
+    );
+    let live = reminders::live_reminders(&c.pool).await.unwrap();
+    assert_eq!(live[0].snoozed_until, None);
+    // Exactly at the next time also changes nothing.
+    assert_eq!(
+        c.ok(
+            "snooze_reminder",
+            json!({"reminder": "pills", "minutes": 1380})
+        )
+        .await,
+        "It already comes up tomorrow at 9am."
+    );
+    let live = reminders::live_reminders(&c.pool).await.unwrap();
+    assert_eq!(live[0].snoozed_until, None);
 }
 
 #[tokio::test]
