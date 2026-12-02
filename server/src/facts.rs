@@ -82,7 +82,7 @@ fn strip_possessives(s: &str) -> String {
     out
 }
 
-fn fact_from(r: &SqliteRow) -> Fact {
+pub(crate) fn fact_from(r: &SqliteRow) -> Fact {
     Fact {
         id: r.get("id"),
         key: r.get("key"),

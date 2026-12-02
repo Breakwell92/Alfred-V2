@@ -213,7 +213,7 @@ fn unique_people<'a>(hits: impl Iterator<Item = &'a Person>) -> Match<&'a Person
     }
 }
 
-fn person_from(r: &SqliteRow) -> Person {
+pub(crate) fn person_from(r: &SqliteRow) -> Person {
     let nicknames: String = r.get("nicknames");
     Person {
         id: r.get("id"),
@@ -231,7 +231,7 @@ fn person_from(r: &SqliteRow) -> Person {
     }
 }
 
-fn gift_from(r: &SqliteRow) -> GiftIdea {
+pub(crate) fn gift_from(r: &SqliteRow) -> GiftIdea {
     GiftIdea {
         id: r.get("id"),
         person_id: r.get("person_id"),
@@ -245,7 +245,7 @@ fn gift_from(r: &SqliteRow) -> GiftIdea {
     }
 }
 
-fn clean_nicknames(nicknames: &[String]) -> Vec<String> {
+pub(crate) fn clean_nicknames(nicknames: &[String]) -> Vec<String> {
     nicknames
         .iter()
         .map(|n| n.trim().to_string())
@@ -253,11 +253,14 @@ fn clean_nicknames(nicknames: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn blank_to_none(s: Option<String>) -> Option<String> {
+pub(crate) fn blank_to_none(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-async fn write_person(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, p: &Person) -> Result<()> {
+pub(crate) async fn write_person(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    p: &Person,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO people (id, name, nicknames, relationship, birthday_month, birthday_day,
                              birthday_year, notes, rev, created_at, updated_at, deleted_at)
@@ -283,7 +286,9 @@ async fn write_person(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, p: &Person) 
     Ok(())
 }
 
-async fn live_person_rows(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> Result<Vec<Person>> {
+pub(crate) async fn live_person_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<Vec<Person>> {
     let rows =
         sqlx::query("SELECT * FROM people WHERE deleted_at IS NULL ORDER BY created_at, rowid")
             .fetch_all(&mut **tx)
@@ -413,47 +418,56 @@ pub async fn delete_person(pool: &SqlitePool, id: &str) -> Result<()> {
     if exists.is_none() {
         return Err(anyhow!("unknown person {id}"));
     }
+    delete_person_in(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The body of `delete_person` inside the caller's transaction; the person must be live.
+pub(crate) async fn delete_person_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+) -> Result<()> {
     let now = now_ms();
     let gift_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM gift_ideas WHERE person_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid",
     )
     .bind(id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     for gid in gift_ids {
-        let rev = next_rev(&mut tx).await?;
+        let rev = next_rev(tx).await?;
         sqlx::query("UPDATE gift_ideas SET deleted_at = ?, updated_at = ?, rev = ? WHERE id = ?")
             .bind(now)
             .bind(now)
             .bind(rev)
             .bind(gid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     let fact_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM facts WHERE person_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid",
     )
     .bind(id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     for fid in fact_ids {
-        let rev = next_rev(&mut tx).await?;
+        let rev = next_rev(tx).await?;
         sqlx::query("UPDATE facts SET person_id = NULL, updated_at = ?, rev = ? WHERE id = ?")
             .bind(now)
             .bind(rev)
             .bind(fid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
-    let rev = next_rev(&mut tx).await?;
+    let rev = next_rev(tx).await?;
     sqlx::query("UPDATE people SET deleted_at = ?, updated_at = ?, rev = ? WHERE id = ?")
         .bind(now)
         .bind(now)
         .bind(rev)
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 

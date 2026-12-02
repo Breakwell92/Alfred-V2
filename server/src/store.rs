@@ -58,7 +58,7 @@ pub(crate) async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
     Ok(rev)
 }
 
-fn list_from(r: &SqliteRow) -> List {
+pub(crate) fn list_from(r: &SqliteRow) -> List {
     List {
         id: r.get("id"),
         name: r.get("name"),
@@ -69,7 +69,7 @@ fn list_from(r: &SqliteRow) -> List {
     }
 }
 
-fn item_from(r: &SqliteRow) -> Item {
+pub(crate) fn item_from(r: &SqliteRow) -> Item {
     Item {
         id: r.get("id"),
         list_id: r.get("list_id"),
@@ -310,6 +310,8 @@ pub enum Applied {
     IgnoredTombstoned,
     /// Content matches the server row exactly; no new rev.
     Unchanged,
+    /// An edit would give the row a name or key another live row already has.
+    IgnoredClash,
 }
 
 /// Applies one phone-pushed item inside the caller's transaction. The client's

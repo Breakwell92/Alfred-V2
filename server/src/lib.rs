@@ -7,6 +7,7 @@ pub mod matching;
 pub mod mcp;
 pub mod people;
 pub mod store;
+pub mod sync;
 
 use std::sync::Arc;
 
