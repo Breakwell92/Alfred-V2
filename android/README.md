@@ -96,7 +96,7 @@ The bottom bar gains a Reminders tab.
 - Reminders and birthdays show as notifications with Done and Snooze buttons. Tapping the notification opens the Reminders tab.
 - Birthday heads-up (Settings) sets how many days before a birthday Alfred nudges you with gift ideas. Default 7, 0 turns it off.
 - All reminder times are Europe/London, whatever the phone's zone.
-- Setup: rebuild and restart the server (`cd server && ~/.cargo/bin/cargo run --release`; migrations run on start), install the app, then on the home screen allow Notifications and, if asked, Exact alarms.
+- Setup: rebuild and restart the server (`cd server && ~/.cargo/bin/cargo run --release`; migrations run on start), install the app, then allow Notifications when asked on first open (or from the home screen) and, if asked, Exact alarms.
 
 ## Architecture
 
@@ -258,3 +258,6 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] Reminders tab: tap a one-off to finish it, tap a repeating one to skip to the next time, swipe to cancel.
 - [ ] Ask "Whose birthday is coming up?" by voice and get a spoken answer.
 - [ ] Ask "What reminders have I got this week?" by voice and get a spoken answer.
+- [ ] Fresh install/update: the notification permission is asked on first open.
+- [ ] Settings → Battery → Alfred → Unrestricted (Samsung sleeping apps can delay alarms).
+- [ ] Snooze a reminder by voice before it fires: it shows once, at the snooze time.
