@@ -1,6 +1,11 @@
 package co.dbdigital.alfred.ui.home
 
+import android.Manifest
+import android.app.AlarmManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.provider.Settings
 
 /** [isDefaultAssistant] is null when it cannot be determined. */
@@ -10,10 +15,13 @@ data class SetupStatus(
     val apiKeySet: Boolean,
     val isDefaultAssistant: Boolean?,
     val serverConfigured: Boolean,
+    val notificationsGranted: Boolean,
+    val exactAlarmsAllowed: Boolean,
 ) {
     /** Everything is in place; an unknown default-assistant state does not hold setup back. */
     val complete: Boolean
-        get() = micGranted && calendarGranted && apiKeySet && isDefaultAssistant != false && serverConfigured
+        get() = micGranted && calendarGranted && apiKeySet && isDefaultAssistant != false && serverConfigured &&
+            notificationsGranted && exactAlarmsAllowed
 }
 
 /** Compares the flattened `voice_interaction_service` component's package with ours. */
@@ -29,3 +37,13 @@ fun readIsDefaultAssistant(context: Context): Boolean? = try {
 } catch (e: Exception) {
     null
 }
+
+/** POST_NOTIFICATIONS is a runtime permission from API 33; before that it is always granted. */
+fun readNotificationsGranted(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+/** canScheduleExactAlarms exists from API 31; before that exact alarms are always allowed. */
+fun readExactAlarmsAllowed(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()

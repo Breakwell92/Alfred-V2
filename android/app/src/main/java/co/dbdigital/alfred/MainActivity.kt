@@ -1,5 +1,6 @@
 package co.dbdigital.alfred
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,7 +15,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -27,25 +31,42 @@ import androidx.navigation.navArgument
 import co.dbdigital.alfred.ui.home.HomeScreen
 import co.dbdigital.alfred.ui.lists.ListDetailScreen
 import co.dbdigital.alfred.ui.memory.MemoryScreen
+import co.dbdigital.alfred.reminders.ReminderNotifier
 import co.dbdigital.alfred.ui.people.PeopleScreen
 import co.dbdigital.alfred.ui.people.PersonDetailScreen
+import co.dbdigital.alfred.ui.reminders.RemindersScreen
 import co.dbdigital.alfred.ui.settings.SettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 private data class Tab(val route: String, val label: String)
 
-private val TABS = listOf(Tab("home", "Lists"), Tab("people", "People"), Tab("memory", "Memory"))
+private val TABS = listOf(Tab("home", "Lists"), Tab("people", "People"), Tab("memory", "Memory"), Tab("reminders", "Reminders"))
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    /** Tab a notification asked for; consumed once the nav host has switched to it. */
+    private var requestedTab by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedTab = tabFrom(intent)
         setContent {
             AlfredTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val nav = rememberNavController()
                     val entry by nav.currentBackStackEntryAsState()
                     val destination = entry?.destination
+                    val wanted = requestedTab
+                    LaunchedEffect(wanted) {
+                        if (wanted == ReminderNotifier.TAB_REMINDERS) {
+                            nav.navigate("reminders") {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        if (wanted != null) requestedTab = null
+                    }
                     val showBar = destination?.hierarchy?.any { d -> TABS.any { it.route == d.route } } == true
                     Scaffold(
                         // Each screen handles its own insets; the bar only adds its own height.
@@ -83,6 +104,7 @@ class MainActivity : ComponentActivity() {
                                 PeopleScreen(onOpenPerson = { id -> nav.navigate("person/${Uri.encode(id)}") })
                             }
                             composable("memory") { MemoryScreen() }
+                            composable("reminders") { RemindersScreen() }
                             composable(
                                 "list/{id}",
                                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
@@ -98,6 +120,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        requestedTab = tabFrom(intent)
+    }
+
+    private fun tabFrom(intent: Intent?): String? = intent?.getStringExtra(ReminderNotifier.EXTRA_OPEN_TAB)
 }
 
 @Composable

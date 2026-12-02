@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.dbdigital.alfred.data.Effort
+import co.dbdigital.alfred.data.MAX_HEADS_UP_DAYS
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,11 +93,30 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
             }
         }
 
+        HeadsUpControl(s.birthdayHeadsUpDays, vm::setBirthdayHeadsUpDays)
+
         ServerSection(vm, s.serverUrl, s.serverToken)
 
         VoicePicker(vm, s.voiceName)
 
         CalendarPicker(vm, s.defaultCalendarId)
+    }
+}
+
+/** "Off" at 0, otherwise "7 days before". */
+internal fun headsUpLabel(days: Int) = when (days) {
+    0 -> "Off"
+    1 -> "1 day before"
+    else -> "$days days before"
+}
+
+@Composable
+private fun HeadsUpControl(days: Int, onChange: (Int) -> Unit) {
+    Text("Birthday heads-up")
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        OutlinedButton(onClick = { onChange(days - 1) }, enabled = days > 0) { Text("-") }
+        Text(headsUpLabel(days))
+        OutlinedButton(onClick = { onChange(days + 1) }, enabled = days < MAX_HEADS_UP_DAYS) { Text("+") }
     }
 }
 

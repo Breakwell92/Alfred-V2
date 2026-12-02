@@ -88,6 +88,16 @@ The app has a bottom bar with Lists, People and Memory.
 - Only pinned facts go into Alfred's prompt at the start of each conversation (kept under 1,200 characters). Pin the ones you want Alfred to always know in the Memory tab; the rest are recalled by tool when needed.
 - The server must be rebuilt and restarted for M3 (`cd server && cargo run --release`; migrations run on start). The M2 binary cannot sync people or facts.
 
+## Reminders and birthdays (M4)
+
+The bottom bar gains a Reminders tab.
+
+- Reminders lists what is due, overdue ones first (in red). Tap a one-off to mark it done; tap a repeating one to skip to its next occurrence. Swipe to cancel.
+- Reminders and birthdays show as notifications with Done and Snooze buttons. Tapping the notification opens the Reminders tab.
+- Birthday heads-up (Settings) sets how many days before a birthday Alfred nudges you with gift ideas. Default 7, 0 turns it off.
+- All reminder times are Europe/London, whatever the phone's zone.
+- Setup: rebuild and restart the server (`cd server && ~/.cargo/bin/cargo run --release`; migrations run on start), install the app, then on the home screen allow Notifications and, if asked, Exact alarms.
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -234,3 +244,17 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] Mention a new fact in passing, close the overlay, wait a minute (needs network and the Claude key), and see it under "Extracted only".
 - [ ] Delete a fact in the app; Alfred no longer recalls it.
 - [ ] "My mum" with two people whose relationship is mum: Alfred asks which one.
+
+## M4 acceptance checklist
+
+### M4 device checks
+- [ ] Rebuild and restart the server first (`cd server && ~/.cargo/bin/cargo run --release`), install the app, and allow Notifications (and Exact alarms) from the home checklist.
+- [ ] "Remind me in two minutes to check the oven": the notification fires with the app closed and the phone locked.
+- [ ] Tap Done on the notification: the reminder disappears from the Reminders tab and the server (after a sync).
+- [ ] Tap Snooze on a notification: it comes back after the snooze and the server sees the new time.
+- [ ] Set a reminder, restart the phone: the reminder still fires.
+- [ ] Add a person with a birthday a week away and a gift idea: the heads-up notification shows the gift ideas.
+- [ ] Birthday heads-up in Settings: 0 shows "Off" and no heads-up fires.
+- [ ] Reminders tab: tap a one-off to finish it, tap a repeating one to skip to the next time, swipe to cancel.
+- [ ] Ask "Whose birthday is coming up?" by voice and get a spoken answer.
+- [ ] Ask "What reminders have I got this week?" by voice and get a spoken answer.

@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.di
 
 import android.content.Context
+import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.people.PeopleRepository
 import co.dbdigital.alfred.reminders.AndroidAlarms
 import co.dbdigital.alfred.reminders.FireHandler
@@ -24,8 +25,15 @@ object RemindersModule {
     fun notifier(@ApplicationContext context: Context): Notifier = ReminderNotifier(context)
 
     @Provides @Singleton
-    fun fireHandler(reminders: ReminderRepository, people: PeopleRepository, notifier: Notifier): FireHandler =
-        FireHandler(reminders, people, notifier, clock = Instant::now, headsUpDays = { HEADS_UP_DAYS })
+    fun fireHandler(
+        reminders: ReminderRepository,
+        people: PeopleRepository,
+        notifier: Notifier,
+        settings: SettingsRepository,
+    ): FireHandler = FireHandler(
+        reminders, people, notifier, clock = Instant::now,
+        headsUpDays = { settings.current().birthdayHeadsUpDays },
+    )
 
     @Provides @Singleton
     fun reminderScheduler(
@@ -33,15 +41,13 @@ object RemindersModule {
         reminders: ReminderRepository,
         people: PeopleRepository,
         fireHandler: FireHandler,
+        settings: SettingsRepository,
     ): ReminderScheduler = ReminderScheduler(
         reminders,
         people,
         AndroidAlarms(context),
         PrefsPlannedKeys(context),
-        headsUpDays = { HEADS_UP_DAYS },
+        headsUpDays = { settings.current().birthdayHeadsUpDays },
         onDueNow = fireHandler::onFire,
     )
-
-    /** Days before a birthday for the heads-up (the setting arrives with the Settings task). */
-    private const val HEADS_UP_DAYS = 7
 }

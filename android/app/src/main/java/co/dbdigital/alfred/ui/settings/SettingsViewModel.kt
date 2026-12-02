@@ -7,6 +7,7 @@ import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.memory.ExtractionQueue
+import co.dbdigital.alfred.reminders.ReminderScheduler
 import co.dbdigital.alfred.remote.HttpMcpClient
 import co.dbdigital.alfred.remote.McpAuthException
 import co.dbdigital.alfred.remote.normaliseServerUrl
@@ -33,6 +34,7 @@ class SettingsViewModel @Inject constructor(
     private val http: OkHttpClient,
     private val lists: ListsRepository,
     private val extraction: ExtractionQueue,
+    private val scheduler: ReminderScheduler,
 ) : ViewModel() {
     /** UK voices the TTS engine offers; null until loaded. */
     val voices = MutableStateFlow<List<VoiceOption>?>(null)
@@ -56,6 +58,12 @@ class SettingsViewModel @Inject constructor(
     }
     fun setModel(model: String) = viewModelScope.launch { repo.setModel(model) }
     fun setEffort(effort: Effort) = viewModelScope.launch { repo.setEffort(effort) }
+
+    /** Saves the birthday heads-up and re-plans the notifications that depend on it. */
+    fun setBirthdayHeadsUpDays(days: Int) = viewModelScope.launch {
+        repo.setBirthdayHeadsUpDays(days)
+        scheduler.rescheduleAll()
+    }
 
     /** Writable calendars; null until loaded. */
     val writableCalendars = MutableStateFlow<List<CalendarInfo>?>(null)
