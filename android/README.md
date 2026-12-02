@@ -67,6 +67,17 @@ Unverified: no device has been tested yet. To find out, lock the phone and long-
 
 Record the findings here once known.
 
+## Alfred server (M2)
+
+Alfred can use the Rust server in `../server` for lists and extra tools. Start it first (see `server/README.md`).
+
+1. Install Tailscale on the phone and sign in to the same tailnet as the Mac.
+2. In Alfred, open Settings → Alfred server.
+3. Enter the `https://<mac>.<tailnet>.ts.net` URL and the token from the server's `.env`.
+4. Tap Save, then Test connection. It should say "Connected".
+
+If the server is unreachable (Mac asleep, Tailscale off), alarms and calendar keep working and Alfred says the list tools are unavailable.
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -145,3 +156,33 @@ Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`
 - [ ] "Show my alarms" — check whether opening the clock hides the overlay before Alfred confirms.
 - [ ] Settings: default calendar picker lists writable calendars.
 - [ ] Home checklist: each button opens the right settings page and each row ticks after the action.
+
+## M2 acceptance checklist
+
+### DEV-113 Set up the Rust assistant server with a remote MCP server
+- [ ] The MCP server is reachable over HTTPS and rejects unauthenticated requests.
+- [ ] The test tool can be called from an MCP client (e.g. the MCP Inspector).
+- [ ] Deferred (Claude app not in M2): the test tool can be called from the Claude app as a custom connector.
+
+### DEV-114 Add an MCP client tool source to Alfred
+- [ ] The Rust server's test tool appears in Alfred's tool list and can be called by voice.
+- [ ] Turning off the network or the server doesn't break alarms or calendar.
+
+### DEV-115 Add to-dos and lists to the Rust server with MCP tools
+- [ ] "Add milk to the shopping list" and "What's on my to-do list?" work by voice through Alfred.
+- [ ] Deferred (Claude app not in M2): the same tools work from the Claude app via the MCP connector.
+
+### DEV-116 Show to-dos and lists in the Alfred app with a Room cache
+- [ ] A to-do added by voice appears in the app.
+- [ ] Ticking an item in the app updates the Rust server.
+- [ ] Lists are readable with no network.
+
+### M2 device checks
+- [ ] Settings → Alfred server URL + token → Test connection says "Connected".
+- [ ] "Ping the Alfred server" → Alfred says pong.
+- [ ] Server stopped (or Mac asleep / Tailscale off): alarms still work and Alfred says the list tools are unavailable.
+- [ ] "Create a shopping list" → "Add milk to the shopping list" → the app shows Shopping (1).
+- [ ] Tick milk in the app → "What's on my shopping list?" → empty.
+- [ ] Airplane mode: tick/untick, reopen the app → the edit is kept and syncs when back online.
+- [ ] Swipe an item right-to-left to delete it.
+- [ ] Wrong token in Settings → lists screen says "The Alfred server rejected the token. Check it in Settings."

@@ -29,6 +29,20 @@ Every route except `GET /health` needs `Authorization: Bearer <token>`. A missin
 
 Check it: `curl http://127.0.0.1:8787/health` prints `ok`.
 
+## Check it with the MCP Inspector
+
+With the server running:
+
+```sh
+npx @modelcontextprotocol/inspector
+```
+
+1. Set the transport to **Streamable HTTP** and the URL to `http://127.0.0.1:8787/mcp`.
+2. Add the header `Authorization: Bearer <token>` (the token from `.env`).
+3. Connect, open the Tools tab, and call `ping`. It returns `pong`.
+
+Without the header, the connection is rejected with 401.
+
 ## Tailscale
 
 1. Install Tailscale on the Mac and on the phone, and sign both into the same tailnet.
