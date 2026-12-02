@@ -44,6 +44,9 @@ class PeopleRepositoryTest {
 
     @After fun tearDown() = env.close()
 
+    private fun serverItemFor(id: String, rev: Long) =
+        co.dbdigital.alfred.lists.SyncItem(id, "L1", "milk", false, null, null, 1.0, rev, 10, 10 + rev, null)
+
     /** Kate (P1) with a gift idea (G1) and a fact linked to her (F1), all clean. */
     private suspend fun seedKate() {
         env.syncWith(
@@ -267,6 +270,53 @@ class PeopleRepositoryTest {
         val pushed = env.api.calls.last().batch.giftIdeas.single()
         assertTrue(pushed.bought)
         assertNotNull(pushed.deletedAt)
+    }
+
+    @Test fun m2ShapedResponseKeepsNewEntitiesDirty() = runBlocking {
+        env.syncWith(SyncResponse(2, lists = emptyList(), items = listOf(serverItemFor("I1", 2))))
+        val kate = (people.addPerson("Kate", null, null) as AddResult.Added).person
+        memory.upsertExtracted("car_reg", "AB12 CDE", null)
+        env.db.listsDao().setDone("I1", true, 5)
+
+        // An M2 server ignores the unknown collections, returns 2xx and has no people/facts keys.
+        env.api.m2Server = true
+        env.api.handler = { c -> SyncResponse(3, items = c.items.map { it.copy(rev = 3) }) }
+        assertEquals(SyncResult.Ok, env.engine.sync())
+
+        assertEquals(1, env.api.calls.size - 1) // no extra rounds against an M2 server
+        assertTrue(dao.personRow(kate.id)!!.dirty)
+        assertTrue(memory.facts().first().single().dirty)
+        assertFalse(env.db.listsDao().item("I1")!!.dirty)
+    }
+
+    @Test fun updatePersonWithoutNicknamesKeepsThem() = runBlocking {
+        env.syncWith(
+            SyncResponse(
+                2,
+                people = listOf(
+                    serverPerson("P1", "Kate", 2, relationship = "sister")
+                        .copy(nicknames = listOf("Katie"), notes = "likes tea", birthdayMonth = 3, birthdayDay = 14),
+                ),
+            ),
+        )
+
+        // Omitted (null) fields are kept.
+        assertEquals(UpdateResult.Updated, people.updatePerson("P1", relationship = "big sister"))
+        var kate = people.person("P1").first()!!
+        assertEquals("Kate", kate.name)
+        assertEquals("big sister", kate.relationship)
+        assertEquals(listOf("Katie"), kate.nicknames)
+        assertEquals("likes tea", kate.notes)
+        assertEquals(3, kate.birthdayMonth)
+
+        // Empty values clear.
+        people.updatePerson("P1", nicknames = emptyList(), notes = "", relationship = " ", clearBirthday = true)
+        kate = people.person("P1").first()!!
+        assertTrue(kate.nicknames.isEmpty())
+        assertNull(kate.notes)
+        assertNull(kate.relationship)
+        assertNull(kate.birthdayMonth)
+        assertNull(kate.birthdayDay)
     }
 
     @Test fun personKeyMatchesServer() {

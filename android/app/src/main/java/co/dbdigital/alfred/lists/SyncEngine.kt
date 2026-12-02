@@ -55,11 +55,12 @@ class SyncEngine(
         val result = try {
             // Rows edited while a push was in flight stay dirty; push them again straight
             // away (bounded) rather than waiting for the follow-up job.
+            // Against an M2 server people and facts stay dirty by design, so don't re-push.
             var round = 0
             do {
-                pushOnce(url, token)
+                val fullResponse = pushOnce(url, token)
                 round++
-            } while (round < MAX_ROUNDS && dao.hasDirtyRows())
+            } while (fullResponse && round < MAX_ROUNDS && dao.hasDirtyRows())
             SyncResult.Ok
         } catch (e: SyncAuthException) {
             Log.w(TAG, "Sync unauthorised: check the server token")
@@ -76,7 +77,8 @@ class SyncEngine(
         result
     }
 
-    private suspend fun pushOnce(url: String, token: String) {
+    /** One push and apply; true when the server answered for every entity (an M3 server). */
+    private suspend fun pushOnce(url: String, token: String): Boolean {
         val since = syncState.since()
         val dirty = dao.dirtyRows()
         val batch = PushBatch(
@@ -87,18 +89,25 @@ class SyncEngine(
             facts = dirty.facts.map { it.toWire() },
         )
         val response = api.push(url, token, batch)
-        // A 2xx confirms every pushed row: applied, unchanged, merged or deliberately ignored.
+        // A 2xx confirms every pushed row (applied, unchanged, merged or deliberately ignored),
+        // but only for entity types the server answered for: an M2 server drops people, gift
+        // ideas and facts without storing them, and they must stay dirty until an M3 server.
         dao.applySyncResult(
-            pushed = dirty,
+            pushed = dirty.copy(
+                people = if (response.people != null) dirty.people else emptyList(),
+                giftIdeas = if (response.giftIdeas != null) dirty.giftIdeas else emptyList(),
+                facts = if (response.facts != null) dirty.facts else emptyList(),
+            ),
             incoming = IncomingRows(
                 lists = response.lists.map { it.toEntity() },
                 items = response.items.map { it.toEntity() },
-                people = response.people.map { it.toEntity() },
-                giftIdeas = response.giftIdeas.map { it.toEntity() },
-                facts = response.facts.map { it.toEntity() },
+                people = response.people.orEmpty().map { it.toEntity() },
+                giftIdeas = response.giftIdeas.orEmpty().map { it.toEntity() },
+                facts = response.facts.orEmpty().map { it.toEntity() },
             ),
         )
         syncState.setSince(response.rev)
+        return response.people != null && response.giftIdeas != null && response.facts != null
     }
 
     private suspend fun serverConfig(): Pair<String, String>? {

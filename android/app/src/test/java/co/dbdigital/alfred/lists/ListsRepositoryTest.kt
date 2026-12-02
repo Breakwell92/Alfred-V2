@@ -39,13 +39,28 @@ class FakeSyncApi : SyncApi {
 
     val calls = mutableListOf<Call>()
     var failWith: Exception? = null
+
+    /**
+     * False (default): behaves like an M3 server, which always sends every collection (absent
+     * ones in [handler]'s response are filled with empty lists). True: an M2-shaped response.
+     */
+    var m2Server = false
     var handler: suspend (Call) -> SyncResponse = { SyncResponse(it.since, emptyList(), emptyList()) }
 
     override suspend fun push(baseUrl: String, token: String, batch: PushBatch): SyncResponse {
         val call = Call(baseUrl, token, batch)
         calls += call
         failWith?.let { throw it }
-        return handler(call)
+        val response = handler(call)
+        return if (m2Server) {
+            response.copy(people = null, giftIdeas = null, facts = null)
+        } else {
+            response.copy(
+                people = response.people ?: emptyList(),
+                giftIdeas = response.giftIdeas ?: emptyList(),
+                facts = response.facts ?: emptyList(),
+            )
+        }
     }
 }
 

@@ -99,9 +99,11 @@ data class SyncResponse(
     val rev: Long,
     val lists: List<SyncList> = emptyList(),
     val items: List<SyncItem> = emptyList(),
-    val people: List<SyncPerson> = emptyList(),
-    @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea> = emptyList(),
-    val facts: List<SyncFact> = emptyList(),
+    // Null (absent) means an M2 server that doesn't know these entities: it ignored them in
+    // the push, so the pushed rows must stay dirty. An M3 server always sends all three.
+    val people: List<SyncPerson>? = null,
+    @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea>? = null,
+    val facts: List<SyncFact>? = null,
 )
 
 /** One push: the dirty rows of every entity, and the `rev` the phone has applied. */

@@ -76,27 +76,35 @@ class PeopleRepository(
         return AddResult.Added(person)
     }
 
-    /** Replaces every editable field. A name another live person has is refused. */
+    /**
+     * Edits a live person. Every field is optional and **null keeps the current value**; an
+     * empty value clears it (blank relationship or notes, an empty nickname list), and
+     * [clearBirthday] removes the birthday. The name can't be cleared, and a name another live
+     * person has is refused.
+     */
     suspend fun updatePerson(
         id: String,
-        name: String,
-        relationship: String?,
-        birthday: Birthday?,
-        nicknames: List<String> = emptyList(),
+        name: String? = null,
+        relationship: String? = null,
+        birthday: Birthday? = null,
+        nicknames: List<String>? = null,
         notes: String? = null,
+        clearBirthday: Boolean = false,
     ): UpdateResult {
-        val trimmed = name.trim()
-        require(trimmed.isNotEmpty()) { "Name must not be blank" }
-        findByName(trimmed)?.takeIf { it.id != id }?.let { return UpdateResult.NameTaken }
+        val newName = name?.trim()
+        require(newName == null || newName.isNotEmpty()) { "Name must not be blank" }
+        if (newName != null) findByName(newName)?.takeIf { it.id != id }?.let { return UpdateResult.NameTaken }
         val updated = dao.editPerson(id, clock()) {
-            it.copy(
-                name = trimmed,
-                nicknames = nicknames.map(String::trim).filter(String::isNotEmpty),
-                relationship = relationship.blankToNull(),
-                birthdayMonth = birthday?.month,
-                birthdayDay = birthday?.day,
-                birthdayYear = birthday?.year,
-                notes = notes.blankToNull(),
+            val withBirthday = when {
+                birthday != null -> it.copy(birthdayMonth = birthday.month, birthdayDay = birthday.day, birthdayYear = birthday.year)
+                clearBirthday -> it.copy(birthdayMonth = null, birthdayDay = null, birthdayYear = null)
+                else -> it
+            }
+            withBirthday.copy(
+                name = newName ?: it.name,
+                nicknames = nicknames?.map(String::trim)?.filter(String::isNotEmpty) ?: it.nicknames,
+                relationship = if (relationship != null) relationship.blankToNull() else it.relationship,
+                notes = if (notes != null) notes.blankToNull() else it.notes,
             )
         }
         if (!updated) return UpdateResult.NotFound

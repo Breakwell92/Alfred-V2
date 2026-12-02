@@ -109,12 +109,12 @@ class SyncApiTest {
         assertEquals(12L, r.rev)
         assertEquals(
             SyncPerson("P1", "Kate", listOf("Katie"), "sister", 3, 14, 1990, null, 10, 100, 200, null, null),
-            r.people[0],
+            r.people!![0],
         )
-        assertEquals("P1", r.people[1].mergedInto)
-        assertEquals(300L, r.people[1].deletedAt)
-        assertEquals(SyncGiftIdea("G1", "P1", "scarf", "blue", true, 11, 110, 210, null), r.giftIdeas.single())
-        assertEquals(SyncFact("F1", "car_reg", "AB12 CDE", null, "extracted", true, 12, 120, 220, null, null), r.facts.single())
+        assertEquals("P1", r.people!![1].mergedInto)
+        assertEquals(300L, r.people!![1].deletedAt)
+        assertEquals(SyncGiftIdea("G1", "P1", "scarf", "blue", true, 11, 110, 210, null), r.giftIdeas!!.single())
+        assertEquals(SyncFact("F1", "car_reg", "AB12 CDE", null, "extracted", true, 12, 120, 220, null, null), r.facts!!.single())
 
         val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertEquals(9L, body["since"]!!.jsonPrimitive.long)
@@ -134,12 +134,13 @@ class SyncApiTest {
         assertTrue("person_id" in fact)
     }
 
-    @Test fun responseWithoutNewCollectionsParses() = runBlocking {
+    @Test fun m2ResponseHasNoNewCollections() = runBlocking {
         server.enqueue(MockResponse().setBody(responseBody))
 
         val r = api.push(base, "tok", PushBatch(0))
 
-        assertTrue(r.people.isEmpty() && r.giftIdeas.isEmpty() && r.facts.isEmpty())
+        // Absent collections stay null so the engine knows the server is M2.
+        assertTrue(r.people == null && r.giftIdeas == null && r.facts == null)
     }
 
     @Test fun unauthorisedThrowsAuthException() = runBlocking {
