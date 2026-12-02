@@ -1,6 +1,8 @@
 package co.dbdigital.alfred.assistant
 
 import co.dbdigital.alfred.assistant.overlay.OverlayState
+import co.dbdigital.alfred.lists.FactEntity
+import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.llm.Conversation
 import co.dbdigital.alfred.llm.FakeLlmProvider
 import co.dbdigital.alfred.llm.LlmError
@@ -416,5 +418,51 @@ class ConversationControllerTest {
         runCurrent()
         assertEquals(1, provider.received.size)
         assertTrue(provider.received[0].dynamicSystem.contains("can't be reached"))
+    }
+
+    private fun TestScope.memoryController(input: SpeechInput, provider: LlmProvider, snapshot: suspend () -> Pair<List<FactEntity>, List<PersonEntity>>) =
+        ConversationController(
+            input = input,
+            output = FakeSpeechOutput(),
+            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            clock = clock,
+            scope = backgroundScope,
+            memorySnapshot = snapshot,
+        )
+
+    private val carReg = FactEntity("f1", "car_reg", "AB12 CDE", null, "said", true, 1, 0, 5, null, null)
+
+    @Test
+    fun controllerIncludesSummaryInDynamicText() = runTest {
+        var snapshots = 0
+        val provider = FakeLlmProvider(text("a1"), text("a2"))
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("q1")), listOf(SpeechEvent.Final("q2")))
+        val c = memoryController(input, provider) { snapshots++; listOf(carReg) to emptyList() }
+
+        c.start()
+        runCurrent()
+        assertEquals(2, provider.received.size)
+        provider.received.forEach {
+            assertTrue(it.dynamicSystem, it.dynamicSystem.endsWith("\n\nWhat you know about Dan:\nCar reg: AB12 CDE"))
+        }
+        assertEquals(1, snapshots)
+    }
+
+    @Test
+    fun controllerProceedsWithoutSummaryWhenSnapshotIsSlowOrFails() = runTest {
+        val slowProvider = FakeLlmProvider(text("ok"))
+        val slow = memoryController(FakeSpeechInput(listOf(SpeechEvent.Final("q"))), slowProvider) { awaitCancellation() }
+        slow.start()
+        advanceTimeBy(4_001)
+        runCurrent()
+        assertEquals(1, slowProvider.received.size)
+        assertFalse(slowProvider.received[0].dynamicSystem.contains("What you know"))
+
+        val failProvider = FakeLlmProvider(text("ok"))
+        val failing = memoryController(FakeSpeechInput(listOf(SpeechEvent.Final("q"))), failProvider) { throw IOException("db") }
+        failing.start()
+        runCurrent()
+        assertEquals(1, failProvider.received.size)
+        assertFalse(failProvider.received[0].dynamicSystem.contains("What you know"))
     }
 }
