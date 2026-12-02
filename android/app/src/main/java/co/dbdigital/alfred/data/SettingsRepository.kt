@@ -1,5 +1,6 @@
 package co.dbdigital.alfred.data
 
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -8,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.security.GeneralSecurityException
 
 enum class Effort {
     LOW, MEDIUM, HIGH;
@@ -29,11 +31,21 @@ class SettingsRepository(
 ) {
     val settings: Flow<AlfredSettings> = dataStore.data.map { p ->
         AlfredSettings(
-            apiKey = p[API_KEY]?.let { runCatching { cipher.decrypt(it) }.getOrNull() },
+            apiKey = p[API_KEY]?.let(::decryptOrNull),
             model = p[MODEL] ?: DEFAULT_MODEL,
             effort = p[EFFORT]?.let { v -> Effort.entries.firstOrNull { it.wire == v } } ?: Effort.LOW,
             defaultCalendarId = p[CALENDAR_ID],
         )
+    }
+
+    private fun decryptOrNull(stored: String): String? = try {
+        cipher.decrypt(stored)
+    } catch (e: GeneralSecurityException) {
+        Log.w(TAG, "Stored API key could not be decrypted; treating as unset (${e.javaClass.simpleName})")
+        null
+    } catch (e: IllegalArgumentException) {
+        Log.w(TAG, "Stored API key is malformed; treating as unset (${e.javaClass.simpleName})")
+        null
     }
 
     suspend fun current(): AlfredSettings = settings.first()
@@ -58,6 +70,7 @@ class SettingsRepository(
     }
 
     companion object {
+        private const val TAG = "Alfred/Settings"
         const val DEFAULT_MODEL = "claude-opus-5-5"
         private val API_KEY = stringPreferencesKey("api_key")
         private val MODEL = stringPreferencesKey("model")

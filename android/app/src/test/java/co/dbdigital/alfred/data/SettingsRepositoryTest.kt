@@ -54,4 +54,13 @@ class SettingsRepositoryTest {
         repo.setApiKey("  ")
         assertNull(repo.current().apiKey)
     }
+
+    @Test fun decryptFailureYieldsNullKey() = runBlocking {
+        repo.setApiKey("sk-test")
+        val failing = object : KeyCipher {
+            override fun encrypt(plain: String) = plain
+            override fun decrypt(cipher: String): String = throw javax.crypto.AEADBadTagException("bad")
+        }
+        assertNull(SettingsRepository(dataStore, failing).current().apiKey)
+    }
 }
