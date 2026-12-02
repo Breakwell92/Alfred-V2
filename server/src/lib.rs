@@ -1,6 +1,8 @@
 pub mod auth;
 pub mod config;
 pub mod db;
+pub mod matching;
+pub mod store;
 
 use std::sync::Arc;
 
