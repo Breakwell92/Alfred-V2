@@ -80,4 +80,28 @@ class SettingsRepositoryTest {
         }
         assertNull(SettingsRepository(dataStore, failing).current().apiKey)
     }
+
+    @Test fun serverSettingsRoundTripTokenEncrypted() = runBlocking {
+        assertNull(repo.current().serverUrl)
+        assertNull(repo.current().serverToken)
+        repo.setServer("https://mac.tail.ts.net", "secret-token")
+        val raw = dataStore.data.first()[stringPreferencesKey("server_token")]
+        assertNotEquals("secret-token", raw)
+        assertEquals("https://mac.tail.ts.net", repo.current().serverUrl)
+        assertEquals("secret-token", repo.current().serverToken)
+        repo.setServer(null, "  ")
+        assertNull(repo.current().serverUrl)
+        assertNull(repo.current().serverToken)
+    }
+
+    @Test fun serverTokenDecryptFailureYieldsNull() = runBlocking {
+        repo.setServer("https://mac.tail.ts.net", "secret-token")
+        val failing = object : KeyCipher {
+            override fun encrypt(plain: String) = plain
+            override fun decrypt(cipher: String): String = throw javax.crypto.AEADBadTagException("bad")
+        }
+        val s = SettingsRepository(dataStore, failing).current()
+        assertNull(s.serverToken)
+        assertEquals("https://mac.tail.ts.net", s.serverUrl)
+    }
 }

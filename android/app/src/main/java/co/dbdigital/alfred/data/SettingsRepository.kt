@@ -26,6 +26,10 @@ data class AlfredSettings(
     val defaultCalendarId: Long?,
     /** TextToSpeech voice name; null uses the engine's default UK voice. */
     val voiceName: String? = null,
+    /** Base URL of Alfred's own MCP server, already normalised (e.g. `https://mac.tailnet.ts.net`). */
+    val serverUrl: String? = null,
+    /** Bearer token for the server; stored encrypted like the API key. */
+    val serverToken: String? = null,
 )
 
 class SettingsRepository(
@@ -34,24 +38,26 @@ class SettingsRepository(
 ) {
     val settings: Flow<AlfredSettings> = dataStore.data.map { p ->
         AlfredSettings(
-            apiKey = p[API_KEY]?.let(::decryptOrNull),
+            apiKey = p[API_KEY]?.let { decryptOrNull(it, "API key") },
             model = p[MODEL] ?: DEFAULT_MODEL,
             effort = p[EFFORT]?.let { v -> Effort.entries.firstOrNull { it.wire == v } } ?: Effort.LOW,
             defaultCalendarId = p[CALENDAR_ID],
             voiceName = p[VOICE],
+            serverUrl = p[SERVER_URL],
+            serverToken = p[SERVER_TOKEN]?.let { decryptOrNull(it, "server token") },
         )
     }
 
-    private fun decryptOrNull(stored: String): String? = try {
+    private fun decryptOrNull(stored: String, what: String): String? = try {
         cipher.decrypt(stored)
     } catch (e: GeneralSecurityException) {
-        Log.w(TAG, "Stored API key could not be decrypted; treating as unset (${e.javaClass.simpleName})")
+        Log.w(TAG, "Stored $what could not be decrypted; treating as unset (${e.javaClass.simpleName})")
         null
     } catch (e: ProviderException) {
-        Log.w(TAG, "Keystore provider failed while decrypting API key; treating as unset (${e.javaClass.simpleName})")
+        Log.w(TAG, "Keystore provider failed while decrypting $what; treating as unset (${e.javaClass.simpleName})")
         null
     } catch (e: IllegalArgumentException) {
-        Log.w(TAG, "Stored API key is malformed; treating as unset (${e.javaClass.simpleName})")
+        Log.w(TAG, "Stored $what is malformed; treating as unset (${e.javaClass.simpleName})")
         null
     }
 
@@ -80,6 +86,16 @@ class SettingsRepository(
         dataStore.edit { if (name.isNullOrBlank()) it.remove(VOICE) else it[VOICE] = name }
     }
 
+    /** Saves the server URL (expected already normalised) and token; blank values clear them. */
+    suspend fun setServer(url: String?, token: String?) {
+        val u = url?.trim()
+        val t = token?.trim()
+        dataStore.edit {
+            if (u.isNullOrEmpty()) it.remove(SERVER_URL) else it[SERVER_URL] = u
+            if (t.isNullOrEmpty()) it.remove(SERVER_TOKEN) else it[SERVER_TOKEN] = cipher.encrypt(t)
+        }
+    }
+
     companion object {
         private const val TAG = "Alfred/Settings"
         const val DEFAULT_MODEL = "claude-opus-5-5"
@@ -88,5 +104,7 @@ class SettingsRepository(
         private val EFFORT = stringPreferencesKey("effort")
         private val CALENDAR_ID = longPreferencesKey("default_calendar_id")
         private val VOICE = stringPreferencesKey("voice_name")
+        private val SERVER_URL = stringPreferencesKey("server_url")
+        private val SERVER_TOKEN = stringPreferencesKey("server_token")
     }
 }

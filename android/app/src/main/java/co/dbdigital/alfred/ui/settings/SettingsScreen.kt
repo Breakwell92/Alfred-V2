@@ -1,6 +1,8 @@
 package co.dbdigital.alfred.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,7 +45,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
     val loaded by vm.settings.collectAsStateWithLifecycle()
     val s = loaded
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         TextButton(onClick = onBack) { Text("Back") }
@@ -90,10 +92,49 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
             }
         }
 
+        ServerSection(vm, s.serverUrl, s.serverToken)
+
         VoicePicker(vm, s.voiceName)
 
         CalendarPicker(vm, s.defaultCalendarId)
     }
+}
+
+@Composable
+private fun ServerSection(vm: SettingsViewModel, savedUrl: String?, savedToken: String?) {
+    val status by vm.serverStatus.collectAsStateWithLifecycle()
+    var url by remember(savedUrl) { mutableStateOf(savedUrl.orEmpty()) }
+    var token by remember(savedToken) { mutableStateOf(savedToken.orEmpty()) }
+    var show by remember { mutableStateOf(false) }
+    Text("Alfred server")
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("Server address") },
+        placeholder = { Text("mac.tailnet.ts.net") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = token,
+        onValueChange = { token = it },
+        label = { Text("Server token") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = { vm.saveServer(url, token) },
+            enabled = url.trim() != savedUrl.orEmpty() || token.trim() != savedToken.orEmpty(),
+        ) { Text("Save server") }
+        OutlinedButton(
+            onClick = { vm.testConnection(url, token) },
+            enabled = url.isNotBlank() && token.isNotBlank(),
+        ) { Text("Test connection") }
+    }
+    status?.let { Text(it) }
 }
 
 @Composable
