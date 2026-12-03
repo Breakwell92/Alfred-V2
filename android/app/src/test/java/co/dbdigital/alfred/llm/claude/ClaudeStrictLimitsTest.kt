@@ -168,6 +168,27 @@ class ClaudeStrictLimitsTest {
         }
     }
 
+    /** Claude rejected the real M5 set as "compiled grammar is too large": the provider steps the strict budget down. */
+    @Test fun smallerStrictBudgetsKeepSendsStrict() {
+        for (budget in listOf(12, 6)) {
+            val conv = Conversation("s", "", listOf(Message(Role.USER, listOf(Part.Text("hi")))), offeredTools())
+            val body: JsonNode = mapper.valueToTree(ClaudeMapping.buildParams(conv, "claude-opus-5-5", Effort.MEDIUM, budget)._body())
+            val tools = body["tools"].toList()
+            assertTrue("budget $budget", tools.count(::isStrict) <= budget)
+            for (send in listOf("send_text", "send_email", "reply_email")) {
+                assertTrue("$send should stay strict at budget $budget", isStrict(tools.single { it["name"].asText() == send }))
+            }
+        }
+    }
+
+    @Test fun strictBudgetStepsDownToNone() {
+        assertEquals(12, ClaudeProvider.nextStrictBudget(20))
+        assertEquals(6, ClaudeProvider.nextStrictBudget(12))
+        assertEquals(0, ClaudeProvider.nextStrictBudget(6))
+        assertEquals(null, ClaudeProvider.nextStrictBudget(0))
+        assertFalse(ClaudeProvider.isGrammarTooLarge(IllegalStateException("grammar is too large")))
+    }
+
     @Test fun readOnlyToolsLoseStrictFirst() {
         // Reads with few optionals and a write with many: the reads still go first.
         val tools = listOf(toolWithOptionals("add_big", 12)) +
