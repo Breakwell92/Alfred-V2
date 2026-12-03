@@ -31,14 +31,20 @@ open class ExtractionFailed(message: String) : Exception(message)
 /** The reply wasn't `{ facts: [{ key, value, person? }] }` with non-blank keys and values. */
 class MalformedExtraction(message: String) : ExtractionFailed(message)
 
-/** Tools whose conversations never hold facts worth keeping. */
-private val SKIPPED_TOOLS = setOf("get_current_time", "set_alarm", "show_alarms", "list_events", "create_event")
+/**
+ * Tools whose conversations never hold facts worth keeping. The message readers are here because texts and
+ * emails are written by other people: their content must not become one of Dan's facts.
+ */
+private val SKIPPED_TOOLS = setOf(
+    "get_current_time", "set_alarm", "show_alarms", "list_events", "create_event",
+    "read_texts", "list_emails", "read_email",
+)
 
 const val MAX_TRANSCRIPT_CHARS = 6000
 
 /**
  * False when Dan said nothing, or when the conversation used tools and every one was a time,
- * alarm or calendar tool. A chat with no tools at all is extracted.
+ * alarm, calendar or message-reading tool. A chat with no tools at all is extracted.
  */
 fun shouldExtract(history: List<Message>): Boolean {
     val danSpoke = history.any { m -> m.role == Role.USER && m.parts.any { it is Part.Text && it.text.isNotBlank() } }

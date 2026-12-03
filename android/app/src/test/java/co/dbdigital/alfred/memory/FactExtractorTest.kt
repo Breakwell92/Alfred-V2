@@ -37,6 +37,14 @@ class FactExtractorTest {
         assertFalse(shouldExtract(history))
     }
 
+    @Test fun skipsConversationsThatOnlyReadMessages() {
+        // Texts and emails are written by other people, so their content must never become one of Dan's facts.
+        listOf("read_texts", "list_emails", "read_email").forEach { tool ->
+            val history = listOf(dan("Any new messages?"), call(tool), result(tool), alfred("Kate says her code is 4821."))
+            assertFalse(tool, shouldExtract(history))
+        }
+    }
+
     @Test fun skipsWhenDanSaidNothing() {
         assertFalse(shouldExtract(emptyList()))
         assertFalse(shouldExtract(listOf(dan("   "), alfred("I didn't catch that."))))
