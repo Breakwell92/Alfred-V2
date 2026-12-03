@@ -98,6 +98,16 @@ The bottom bar gains a Reminders tab.
 - All reminder times are Europe/London, whatever the phone's zone.
 - Setup: rebuild and restart the server (`cd server && ~/.cargo/bin/cargo run --release`; migrations run on start), install the app, then allow Notifications when asked on first open (or from the home screen) and, if asked, Exact alarms.
 
+## Texts (M5)
+
+Alfred can read recent texts and send a text by voice. It is not the default SMS app and doesn't become one; texts it sends show in Samsung Messages as normal.
+
+- Because Alfred is sideloaded, Android blocks the SMS permissions until you allow restricted settings: Settings → Apps → Alfred (App info) → ⋮ (top right) → Allow restricted settings, and confirm.
+- Then on Alfred's home screen tap **Allow texts** on the Texts row and allow SMS and Contacts. If the dialog doesn't appear, the button opens App info: Permissions → SMS → Allow, and Contacts → Allow.
+- "Any new texts?" reads up to 10 unread texts from the last 7 days, newest first, with the contact's name (or the number). Reading never marks texts as read.
+- "Text Kate I'm running late": Alfred reads back who it's going to (name and "mobile", or the number) and the whole message, then sends only when you say yes. "No", silence twice, or tapping the card means it isn't sent.
+- If Android won't let Alfred send directly, it opens Messages with the text filled in so you can tap send.
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -261,3 +271,17 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] Fresh install/update: the notification permission is asked on first open.
 - [ ] Settings → Battery → Alfred → Unrestricted (Samsung sleeping apps can delay alarms).
 - [ ] Snooze a reminder by voice before it fires: it shows once, at the snooze time.
+
+## M5 acceptance checklist
+
+### M5 SMS device checks
+- [ ] App info → ⋮ → Allow restricted settings, then Allow texts on the home checklist grants SMS and Contacts; the Texts row shows ✓.
+- [ ] "Any new texts?": Alfred reads unread texts with names (or numbers) and times; they are still unread in Samsung Messages afterwards.
+- [ ] "Read my texts from <someone>": only that person's texts are read.
+- [ ] "Text <someone> …": Alfred reads back the name, "mobile" and the whole message.
+- [ ] During the read-back, ask for a change by voice ("change it to say seven instead"): a new read-back with the change.
+- [ ] Say yes: Alfred says "Sent." and the text shows in Samsung Messages in that conversation.
+- [ ] Say "no": nothing is sent. Stay silent twice: Alfred says "I haven't sent it." and nothing is sent.
+- [ ] "Text Kate …" with two Kates: Alfred asks which one and sends nothing.
+- [ ] "Text <your own number> …" said as digits: the read-back says the number as given, and yes sends it to you.
+- [ ] Airplane mode on, send a text and say yes: Alfred says it didn't send (or couldn't confirm it went), not "Sent."

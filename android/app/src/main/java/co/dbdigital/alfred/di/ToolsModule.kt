@@ -7,6 +7,10 @@ import co.dbdigital.alfred.contacts.ContactsReader
 import co.dbdigital.alfred.contacts.DaoLivePeople
 import co.dbdigital.alfred.contacts.LivePeople
 import co.dbdigital.alfred.remote.McpToolSource
+import co.dbdigital.alfred.sms.AndroidSmsReader
+import co.dbdigital.alfred.sms.AndroidSmsSender
+import co.dbdigital.alfred.sms.SmsReader
+import co.dbdigital.alfred.sms.SmsSender
 import co.dbdigital.alfred.tools.LocalTool
 import co.dbdigital.alfred.tools.LocalToolSource
 import co.dbdigital.alfred.tools.ToolRegistry
@@ -17,6 +21,8 @@ import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CreateEventTool
 import co.dbdigital.alfred.tools.local.calendar.ListEventsTool
 import co.dbdigital.alfred.tools.local.contacts.FindContactTool
+import co.dbdigital.alfred.tools.local.sms.ReadTextsTool
+import co.dbdigital.alfred.tools.local.sms.SendTextTool
 import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
 import dagger.Binds
 import dagger.Module
@@ -47,6 +53,18 @@ abstract class ToolsBindingsModule {
 
     @Binds @IntoSet
     abstract fun findContact(tool: FindContactTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun readTexts(tool: ReadTextsTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun sendText(tool: SendTextTool): LocalTool
+
+    @Binds
+    abstract fun smsReader(impl: AndroidSmsReader): SmsReader
+
+    @Binds
+    abstract fun smsSender(impl: AndroidSmsSender): SmsSender
 
     @Binds
     abstract fun contactsReader(impl: AndroidContactsReader): ContactsReader

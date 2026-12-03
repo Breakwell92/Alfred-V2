@@ -108,6 +108,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
     var isDefault by remember { mutableStateOf(readIsDefaultAssistant(context)) }
     var notifications by remember { mutableStateOf(readNotificationsGranted(context)) }
     var exactAlarms by remember { mutableStateOf(readExactAlarmsAllowed(context)) }
+    var texts by remember { mutableStateOf(TEXTS_PERMISSIONS.all { context.granted(it) }) }
 
     fun refresh() {
         mic = context.granted(Manifest.permission.RECORD_AUDIO)
@@ -115,12 +116,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
         isDefault = readIsDefaultAssistant(context)
         notifications = readNotificationsGranted(context)
         exactAlarms = readExactAlarmsAllowed(context)
+        texts = TEXTS_PERMISSIONS.all { context.granted(it) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    val textsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
 
     LaunchedEffect(Unit) {
         val permission = Manifest.permission.POST_NOTIFICATIONS
@@ -138,7 +141,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
         }
     }
 
-    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured, notifications, exactAlarms)
+    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured, notifications, exactAlarms, texts)
 
     Column(
         Modifier.fillMaxSize()
@@ -206,6 +209,21 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
                 status.exactAlarmsAllowed,
                 "Allow exact alarms",
             ) { context.openExactAlarmSettings() }
+            SetupRow(
+                "Texts",
+                if (status.textsGranted) "Alfred can read and send texts and find your contacts."
+                else "So Alfred can read and send texts and find your contacts. Android blocks this for sideloaded " +
+                    "apps until you allow it: App info → ⋮ → Allow restricted settings, then come back and tap Allow texts.",
+                status.textsGranted,
+                "Allow texts",
+            ) {
+                // A blocked (restricted) request returns denied with no rationale, so the next tap opens App info.
+                if (permanentlyDenied(*TEXTS_PERMISSIONS)) context.openAppDetails()
+                else {
+                    TEXTS_PERMISSIONS.forEach { markAsked(context, it) }
+                    textsLauncher.launch(TEXTS_PERMISSIONS)
+                }
+            }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

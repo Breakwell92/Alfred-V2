@@ -17,12 +17,21 @@ data class SetupStatus(
     val serverConfigured: Boolean,
     val notificationsGranted: Boolean,
     val exactAlarmsAllowed: Boolean,
+    /** READ_SMS, SEND_SMS and READ_CONTACTS, which a sideloaded Alfred only gets after "Allow restricted settings". */
+    val textsGranted: Boolean,
 ) {
     /** Everything is in place; an unknown default-assistant state does not hold setup back. */
     val complete: Boolean
         get() = micGranted && calendarGranted && apiKeySet && isDefaultAssistant != false && serverConfigured &&
-            notificationsGranted && exactAlarmsAllowed
+            notificationsGranted && exactAlarmsAllowed && textsGranted
 }
+
+/** What the Texts row asks for: reading and sending texts, and contacts to name and find people. */
+val TEXTS_PERMISSIONS = arrayOf(
+    Manifest.permission.READ_SMS,
+    Manifest.permission.SEND_SMS,
+    Manifest.permission.READ_CONTACTS,
+)
 
 /** Compares the flattened `voice_interaction_service` component's package with ours. */
 fun isOurAssistant(flattenedComponent: String?, ourPackage: String): Boolean? {

@@ -21,7 +21,7 @@ class SetupStatusTest {
     @Test fun malformedWithoutSlash() = assertEquals(false, isOurAssistant("co.dbdigital.alfred", ours))
 
     @Test fun completeNeedsEverythingIncludingServer() {
-        val all = SetupStatus(true, true, true, true, true, true, true)
+        val all = SetupStatus(true, true, true, true, true, true, true, true)
         assertEquals(true, all.complete)
         assertEquals(true, all.copy(isDefaultAssistant = null).complete)
         assertEquals(false, all.copy(isDefaultAssistant = false).complete)
@@ -30,9 +30,14 @@ class SetupStatusTest {
     }
 
     @Test fun incompleteWithoutNotifications() {
-        val all = SetupStatus(true, true, true, true, true, true, true)
+        val all = SetupStatus(true, true, true, true, true, true, true, true)
         assertEquals(false, all.copy(notificationsGranted = false).complete)
         assertEquals(false, all.copy(exactAlarmsAllowed = false).complete)
+    }
+
+    @Test fun incompleteWithoutTexts() {
+        val all = SetupStatus(true, true, true, true, true, true, true, true)
+        assertEquals(false, all.copy(textsGranted = false).complete)
     }
 
     @Test fun notificationsAskedAutomaticallyOnceOnApi33Up() {
