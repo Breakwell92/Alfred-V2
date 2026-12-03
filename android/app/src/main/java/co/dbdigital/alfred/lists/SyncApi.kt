@@ -94,6 +94,28 @@ data class SyncFact(
     @SerialName("merged_into") val mergedInto: String? = null,
 )
 
+/**
+ * A reminder on the wire. [anchorLocal] and [dueLocal] are naive London "YYYY-MM-DDTHH:MM";
+ * the server re-derives [dueAt] from [dueLocal], stamps its own [doneAt] time when a pushed
+ * one is non-null, and treats a pushed [deletedAt] as a cancel.
+ */
+@Serializable
+data class SyncReminder(
+    val id: String,
+    val text: String,
+    @SerialName("anchor_local") val anchorLocal: String,
+    @SerialName("due_local") val dueLocal: String,
+    @SerialName("due_at") val dueAt: Long,
+    val repeat: String = "none",
+    @SerialName("person_id") val personId: String? = null,
+    @SerialName("snoozed_until") val snoozedUntil: Long? = null,
+    @SerialName("done_at") val doneAt: Long? = null,
+    val rev: Long = 0,
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+)
+
 @Serializable
 data class SyncResponse(
     val rev: Long,
@@ -104,6 +126,8 @@ data class SyncResponse(
     val people: List<SyncPerson>? = null,
     @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea>? = null,
     val facts: List<SyncFact>? = null,
+    // Null likewise means a pre-M4 server: pushed reminders stay dirty.
+    val reminders: List<SyncReminder>? = null,
 )
 
 /** One push: the dirty rows of every entity, and the `rev` the phone has applied. */
@@ -114,6 +138,7 @@ data class PushBatch(
     val people: List<SyncPerson> = emptyList(),
     @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea> = emptyList(),
     val facts: List<SyncFact> = emptyList(),
+    val reminders: List<SyncReminder> = emptyList(),
 )
 
 /** The server rejected the bearer token (401). */

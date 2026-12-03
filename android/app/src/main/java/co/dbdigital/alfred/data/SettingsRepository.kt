@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import co.dbdigital.alfred.lists.SyncStateStore
@@ -31,7 +32,12 @@ data class AlfredSettings(
     val serverUrl: String? = null,
     /** Bearer token for the server; stored encrypted like the API key. */
     val serverToken: String? = null,
+    /** Days before a birthday for the heads-up notification (0 = off). */
+    val birthdayHeadsUpDays: Int = DEFAULT_HEADS_UP_DAYS,
 )
+
+const val DEFAULT_HEADS_UP_DAYS = 7
+const val MAX_HEADS_UP_DAYS = 30
 
 class SettingsRepository(
     private val dataStore: DataStore<Preferences>,
@@ -46,6 +52,7 @@ class SettingsRepository(
             voiceName = p[VOICE],
             serverUrl = p[SERVER_URL],
             serverToken = p[SERVER_TOKEN]?.let { decryptOrNull(it, "server token") },
+            birthdayHeadsUpDays = (p[HEADS_UP_DAYS] ?: DEFAULT_HEADS_UP_DAYS).coerceIn(0, MAX_HEADS_UP_DAYS),
         )
     }
 
@@ -83,6 +90,10 @@ class SettingsRepository(
         dataStore.edit { if (id == null) it.remove(CALENDAR_ID) else it[CALENDAR_ID] = id }
     }
 
+    suspend fun setBirthdayHeadsUpDays(days: Int) {
+        dataStore.edit { it[HEADS_UP_DAYS] = days.coerceIn(0, MAX_HEADS_UP_DAYS) }
+    }
+
     suspend fun setVoiceName(name: String?) {
         dataStore.edit { if (name.isNullOrBlank()) it.remove(VOICE) else it[VOICE] = name }
     }
@@ -112,6 +123,7 @@ class SettingsRepository(
         private val CALENDAR_ID = longPreferencesKey("default_calendar_id")
         private val VOICE = stringPreferencesKey("voice_name")
         private val SERVER_URL = stringPreferencesKey("server_url")
+        private val HEADS_UP_DAYS = intPreferencesKey("birthday_heads_up_days")
         private val SERVER_TOKEN = stringPreferencesKey("server_token")
     }
 }

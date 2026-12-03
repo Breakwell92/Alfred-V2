@@ -42,6 +42,18 @@ class SettingsRepositoryTest {
         assertEquals(AlfredSettings(null, "claude-opus-5-5", Effort.LOW, null), repo.current())
     }
 
+    @Test fun headsUpDays_defaultSevenClamped() = runBlocking {
+        assertEquals(7, repo.current().birthdayHeadsUpDays)
+        repo.setBirthdayHeadsUpDays(0)
+        assertEquals(0, repo.current().birthdayHeadsUpDays)
+        repo.setBirthdayHeadsUpDays(14)
+        assertEquals(14, repo.current().birthdayHeadsUpDays)
+        repo.setBirthdayHeadsUpDays(99)
+        assertEquals(30, repo.current().birthdayHeadsUpDays)
+        repo.setBirthdayHeadsUpDays(-3)
+        assertEquals(0, repo.current().birthdayHeadsUpDays)
+    }
+
     @Test fun voiceDefaultsToEngineChoiceAndRoundTrips() = runBlocking {
         assertNull(repo.current().voiceName)
         repo.setVoiceName("en-gb-x-rjs-local")

@@ -93,6 +93,18 @@ fun matchPerson(name: String?, people: List<PersonEntity>): String? {
 private val lenientJson = Json { ignoreUnknownKeys = true }
 
 /** Parses and validates the model's reply; anything off throws [MalformedExtraction]. */
+private val BIRTHDAY_KEY = Regex("(^|_)(birthday|date_of_birth|birth_date|dob)$")
+
+/**
+ * True for a fact the People tab already holds: a birthday, or a value that is just the name or nickname of
+ * someone Dan knows (mother_name = Rachel). Extraction skips these so memory doesn't duplicate People.
+ */
+fun belongsInPeople(fact: ExtractedFact, people: List<PersonEntity>): Boolean {
+    if (BIRTHDAY_KEY.containsMatchIn(normaliseKey(fact.key))) return true
+    val value = fact.value.trim()
+    return people.any { p -> (listOf(p.name) + p.nicknames).any { it.trim().equals(value, ignoreCase = true) } }
+}
+
 fun parseExtractedFacts(text: String): List<ExtractedFact> {
     val root = try {
         lenientJson.parseToJsonElement(text)
@@ -121,10 +133,11 @@ private fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.take
 object ExtractionPrompt {
     val SYSTEM = """
         You pick out lasting facts from a conversation between Dan and his assistant, Alfred.
-        Return only lasting facts about Dan, or about people he knows, that Dan himself stated: things like a car registration, a shoe size, an allergy, a favourite food, a partner's name.
+        Return only lasting facts about Dan, or about people he knows, that Dan himself stated: things like a car registration, a shoe size, an allergy, a favourite food.
         Never include requests, reminders, plans for today, questions, or chit-chat. Never include anything only Alfred said.
+        Never include who someone is, their name, their relationship to Dan, or their birthday: Alfred keeps people, relationships and birthdays in its People list, not as facts.
         Skip facts Dan asked Alfred to forget in this conversation, and facts Alfred already confirmed saving with a tool.
-        Keys are short snake_case names, such as car_reg, home_address, work_address, partner_name, shoe_size, doctor_name; per-person keys include the person, e.g. kate_shoe_size, and give their name in "person".
+        Keys are short snake_case names, such as car_reg, home_address, work_address, shoe_size, doctor_name; per-person keys include the person, e.g. kate_shoe_size, and give their name in "person".
         When a fact updates one Dan already has, reuse its existing key exactly.
         When there is nothing worth keeping, return {"facts": []}.
     """.trimIndent()

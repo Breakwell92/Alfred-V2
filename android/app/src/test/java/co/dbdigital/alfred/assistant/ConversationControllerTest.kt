@@ -113,6 +113,35 @@ class ConversationControllerTest {
 
     private fun Message.text() = parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
 
+    /**
+     * Claude rejects replayed thinking blocks when the system prompt differs from the one they were made under,
+     * so the time in the prompt is fixed when the conversation's first question is answered.
+     */
+    @Test
+    fun followUpKeepsTheFirstTurnsSystemPrompt() = runTest {
+        var now = Instant.parse("2026-12-02T09:00:00Z")
+        val ticking = object : Clock() {
+            override fun getZone(): ZoneId = ZoneId.of("Europe/London")
+            override fun withZone(zone: ZoneId?): Clock = this
+            override fun instant(): Instant = now.also { now = now.plusSeconds(90) }
+        }
+        val provider = FakeLlmProvider(text("a1"), text("a2"))
+        val input = FakeSpeechInput(listOf(SpeechEvent.Final("q1")), listOf(SpeechEvent.Final("q2")))
+        val c = ConversationController(
+            input = input,
+            output = FakeSpeechOutput(),
+            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            clock = ticking,
+            scope = backgroundScope,
+        )
+
+        c.start()
+        runCurrent()
+        assertEquals(2, provider.received.size)
+        assertTrue(provider.received[0].dynamicSystem, provider.received[0].dynamicSystem.contains("09:00"))
+        assertEquals(provider.received[0].dynamicSystem, provider.received[1].dynamicSystem)
+    }
+
     @Test
     fun happyPathSpeaksReplyThenClosesAfterSilence() = runTest {
         val input = FakeSpeechInput(listOf(SpeechEvent.Partial("what"), SpeechEvent.Final("what time is it")))

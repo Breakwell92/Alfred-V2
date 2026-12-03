@@ -60,9 +60,9 @@ class ClaudeStrictLimitsTest {
         CreateEventTool(NoCalendar, clock) { null },
     ).map { LlmTool(it.definition.name, it.definition.description, it.definition.inputSchema) }
 
-    /** Recorded `tools/list` result of the M3 server (server/tests, all 18 tools). */
+    /** Recorded `tools/list` result of the M4 server (server/tests, all 23 tools). */
     private fun serverTools(): List<LlmTool> {
-        val text = javaClass.classLoader!!.getResource("m3_server_tools_list.json")!!.readText()
+        val text = javaClass.classLoader!!.getResource("m4_server_tools_list.json")!!.readText()
         return Json.parseToJsonElement(text).jsonObject["tools"]!!.jsonArray.map {
             val t = it.jsonObject
             LlmTool(t["name"]!!.jsonPrimitive.content, t["description"]!!.jsonPrimitive.content, t["inputSchema"]!!.jsonObject)
@@ -83,13 +83,13 @@ class ClaudeStrictLimitsTest {
         return (props - required).size
     }
 
-    @Test fun m3ToolSetIsWithinStrictLimits() {
+    @Test fun m4Tools_withinLimits() {
         val tools = sentTools(localTools() + serverTools())
         val strict = tools.filter(::isStrict)
         val optional = strict.sumOf(::optionalCount)
-        println("M3 tools sent=${tools.size} strict=${strict.size} optionalAcrossStrict=$optional")
+        println("M4 tools sent=${tools.size} strict=${strict.size} optionalAcrossStrict=$optional")
 
-        assertEquals(23, localTools().size + serverTools().size)
+        assertEquals(28, localTools().size + serverTools().size)
         assertFalse("ping must not be sent", tools.any { it["name"].asText() == "ping" })
         assertTrue("strict tools ${strict.size} > 20", strict.size <= 20)
         assertTrue("optional params across strict tools $optional > 24", optional <= 24)
@@ -97,9 +97,28 @@ class ClaudeStrictLimitsTest {
             val tool = tools.single { it["name"].asText() == noArg }
             assertFalse("$noArg has no parameters, so it must not be strict", isStrict(tool))
         }
-        for (withArgs in listOf("remember_fact", "add_person", "set_alarm", "create_event")) {
-            assertTrue("$withArgs should stay strict", isStrict(tools.single { it["name"].asText() == withArgs }))
+    }
+
+    @Test fun addReminder_staysStrict() {
+        val tools = sentTools(localTools() + serverTools())
+        for (write in listOf("add_reminder", "cancel_reminder", "snooze_reminder", "remember_fact", "add_person", "set_alarm", "create_event")) {
+            assertTrue("$write should stay strict", isStrict(tools.single { it["name"].asText() == write }))
         }
+    }
+
+    @Test fun readOnlyToolsLoseStrictFirst() {
+        // Reads with few optionals and a write with many: the reads still go first.
+        val tools = listOf(toolWithOptionals("add_big", 12)) +
+            (1..10).map { toolWithOptionals("list_$it", 1) } +
+            listOf("recall_x", "find_x", "upcoming_x").map { toolWithOptionals(it, 1) } +
+            (1..9).map { toolWithOptionals("write_$it", 1) }
+        // 23 strict candidates, 12 + 22 = 34 optionals: over both limits.
+        val strict = sentTools(tools).filter(::isStrict).map { it["name"].asText() }
+        // Dropping stops as soon as the limits hold: 10 reads go (optionals 34 -> 24), no write does.
+        assertTrue(strict.size <= 20)
+        assertTrue("add_big has the most optionals but is a write, so it stays strict", "add_big" in strict)
+        assertTrue((1..10).none { "list_$it" in strict })
+        assertTrue((1..9).all { "write_$it" in strict })
     }
 
     private fun toolWithOptionals(name: String, optional: Int): LlmTool = LlmTool(

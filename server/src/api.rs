@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::facts::{Fact, normalise_key};
 use crate::people::{GiftIdea, Person, parse_birthday};
+use crate::reminders::{REPEATS, Reminder};
 use crate::store::{self, Item, List};
 use crate::sync;
+use crate::time::parse_local;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SyncResponse {
@@ -20,6 +22,7 @@ pub struct SyncResponse {
     pub people: Vec<Person>,
     pub gift_ideas: Vec<GiftIdea>,
     pub facts: Vec<Fact>,
+    pub reminders: Vec<Reminder>,
 }
 
 /// An item as pushed by the phone. `rev`, `created_at` and `updated_at` are
@@ -101,6 +104,37 @@ pub struct PushedGiftIdea {
     pub updated_at: Option<i64>,
 }
 
+/// A reminder as pushed by the phone; `due_at` and the client `rev`/`created_at`/`updated_at`
+/// are ignored (the server re-derives `due_at` from `due_local`).
+#[derive(Deserialize, Debug)]
+pub struct PushedReminder {
+    pub id: String,
+    pub text: String,
+    pub anchor_local: String,
+    pub due_local: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub due_at: Option<i64>,
+    pub repeat: String,
+    #[serde(default)]
+    pub person_id: Option<String>,
+    #[serde(default)]
+    pub snoozed_until: Option<i64>,
+    #[serde(default)]
+    pub done_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub rev: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub created_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub updated_at: Option<i64>,
+}
+
 fn said() -> String {
     "said".to_string()
 }
@@ -153,6 +187,8 @@ pub struct PushRequest {
     pub gift_ideas: Vec<PushedGiftIdea>,
     #[serde(default, deserialize_with = "null_as_empty")]
     pub facts: Vec<PushedFact>,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub reminders: Vec<PushedReminder>,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +235,7 @@ async fn changes(pool: &sqlx::SqlitePool, since: i64) -> Result<Json<SyncRespons
         people: c.people,
         gift_ideas: c.gift_ideas,
         facts: c.facts,
+        reminders: c.reminders,
     }))
 }
 
@@ -283,6 +320,27 @@ fn validate_fact(f: &PushedFact) -> Result<(), ApiError> {
     Ok(())
 }
 
+fn validate_reminder(r: &PushedReminder, tz: chrono_tz::Tz) -> Result<(), ApiError> {
+    check_id("reminder", &r.id)?;
+    if r.deleted_at.is_none() && r.text.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "reminder text must not be blank".into(),
+        ));
+    }
+    if !REPEATS.contains(&r.repeat.as_str()) {
+        return Err(ApiError::BadRequest(format!("invalid repeat {}", r.repeat)));
+    }
+    for (name, v) in [
+        ("due_local", &r.due_local),
+        ("anchor_local", &r.anchor_local),
+    ] {
+        if parse_local(v, tz).is_err() {
+            return Err(ApiError::BadRequest(format!("invalid {name} {v}")));
+        }
+    }
+    Ok(())
+}
+
 pub async fn post_sync(
     State(state): State<AppState>,
     Json(req): Json<PushRequest>,
@@ -298,6 +356,9 @@ pub async fn post_sync(
     }
     for f in &req.facts {
         validate_fact(f)?;
+    }
+    for r in &req.reminders {
+        validate_reminder(r, state.tz)?;
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     // People first, so gift ideas and facts in the same push can refer to them.
@@ -348,6 +409,24 @@ pub async fn post_sync(
             merged_into: None,
         };
         sync::apply_pushed_fact(&mut tx, &fact).await?;
+    }
+    for r in req.reminders {
+        let reminder = Reminder {
+            id: r.id,
+            text: r.text,
+            anchor_local: r.anchor_local,
+            due_local: r.due_local,
+            due_at: 0,
+            repeat: r.repeat,
+            person_id: r.person_id,
+            snoozed_until: r.snoozed_until,
+            done_at: r.done_at,
+            rev: 0,
+            created_at: 0,
+            updated_at: 0,
+            deleted_at: r.deleted_at,
+        };
+        sync::apply_pushed_reminder(&mut tx, state.tz, &reminder).await?;
     }
     for p in req.items {
         let item = Item {

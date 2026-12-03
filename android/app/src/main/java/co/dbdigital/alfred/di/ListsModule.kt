@@ -11,6 +11,7 @@ import co.dbdigital.alfred.lists.ListsDao
 import co.dbdigital.alfred.lists.ListsDatabase
 import co.dbdigital.alfred.lists.ListsRepository
 import co.dbdigital.alfred.lists.MIGRATION_1_2
+import co.dbdigital.alfred.lists.MIGRATION_2_3
 import co.dbdigital.alfred.lists.PeopleDao
 import co.dbdigital.alfred.lists.PendingExtractionDao
 import co.dbdigital.alfred.lists.SyncApi
@@ -24,12 +25,16 @@ import co.dbdigital.alfred.memory.FactExtractor
 import co.dbdigital.alfred.memory.MemoryRepository
 import co.dbdigital.alfred.memory.WorkManagerExtractionScheduler
 import co.dbdigital.alfred.people.PeopleRepository
+import co.dbdigital.alfred.reminders.ReminderDao
+import co.dbdigital.alfred.reminders.ReminderRepository
+import co.dbdigital.alfred.reminders.ReminderScheduler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
+import javax.inject.Provider
 import javax.inject.Singleton
 
 @Module
@@ -39,7 +44,7 @@ object ListsModule {
     fun listsDatabase(@ApplicationContext context: Context): ListsDatabase =
         // Never a destructive fallback: Dan's lists live in this database.
         Room.databaseBuilder(context, ListsDatabase::class.java, ListsDatabase.NAME)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -50,6 +55,9 @@ object ListsModule {
 
     @Provides
     fun factsDao(db: ListsDatabase): FactsDao = db.factsDao()
+
+    @Provides
+    fun reminderDao(db: ListsDatabase): ReminderDao = db.reminderDao()
 
     @Provides
     fun pendingExtractionDao(db: ListsDatabase): PendingExtractionDao = db.pendingExtractionDao()
@@ -70,7 +78,9 @@ object ListsModule {
         settings: SettingsRepository,
         syncState: SyncStateStore,
         scheduler: SyncScheduler,
-    ): SyncEngine = SyncEngine(db.syncDao(), api, settings, syncState, scheduler)
+        // Provider: ReminderScheduler depends on repositories that depend on this engine.
+        reminderScheduler: Provider<ReminderScheduler>,
+    ): SyncEngine = SyncEngine(db.syncDao(), api, settings, syncState, scheduler) { reminderScheduler.get().rescheduleAll() }
 
     @Provides @Singleton
     fun listsRepository(dao: ListsDao, engine: SyncEngine): ListsRepository = ListsRepository(dao, engine)
@@ -81,6 +91,9 @@ object ListsModule {
     @Provides @Singleton
     fun memoryRepository(dao: FactsDao, people: PeopleDao, engine: SyncEngine): MemoryRepository =
         MemoryRepository(dao, people, engine)
+
+    @Provides @Singleton
+    fun reminderRepository(dao: ReminderDao, engine: SyncEngine): ReminderRepository = ReminderRepository(dao, engine)
 
     @Provides @Singleton
     fun extractionQueue(@ApplicationContext context: Context, dao: PendingExtractionDao): ExtractionQueue =

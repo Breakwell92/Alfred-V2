@@ -109,6 +109,30 @@ class FactExtractorTest {
         assertEquals(emptyList<ExtractedFact>(), parseExtractedFacts("""{"facts":[]}"""))
     }
 
+    /** Seen on Dan's phone: extraction saved mother_name = Rachel and steve_birthday, which People already holds. */
+    @Test fun peopleDetailsAreLeftToPeople() {
+        val people = listOf(person("p1", "Rachel", relationship = "mother"), person("p2", "Steve", nicknames = listOf("Stevie")))
+        listOf(
+            ExtractedFact("mother_name", "Rachel", null),
+            ExtractedFact("best_mate", "stevie", null),
+            ExtractedFact("steve_birthday", "5th December", "Steve"),
+            ExtractedFact("birthday", "29 June", null),
+            ExtractedFact("rachel_date_of_birth", "29/06/1960", "Rachel"),
+            ExtractedFact("kate_dob", "14 March", "Kate"),
+        ).forEach { assertTrue(it.toString(), belongsInPeople(it, people)) }
+        listOf(
+            ExtractedFact("car_reg", "XY34 ZZZ", null),
+            ExtractedFact("steve_shoe_size", "10", "Steve"),
+            ExtractedFact("doctor_name", "Dr Patel", null),
+            ExtractedFact("birthday_present_budget", "£50", null),
+        ).forEach { assertFalse(it.toString(), belongsInPeople(it, people)) }
+    }
+
+    @Test fun promptSendsPeopleDetailsToPeople() {
+        assertTrue(ExtractionPrompt.SYSTEM.contains("birthdays"))
+        assertFalse(ExtractionPrompt.SYSTEM.contains("partner's name"))
+    }
+
     @Test fun rejectsMalformedExtraction() {
         listOf(
             "not json",
@@ -152,7 +176,7 @@ class FactExtractorTest {
                 "Skip facts Dan asked Alfred to forget in this conversation, and facts Alfred already confirmed saving with a tool.",
             ),
         )
-        for (key in listOf("car_reg", "home_address", "work_address", "partner_name", "shoe_size", "doctor_name")) {
+        for (key in listOf("car_reg", "home_address", "work_address", "shoe_size", "doctor_name")) {
             assertTrue("missing example key $key", system.contains(key))
         }
         assertTrue(system.contains("per-person keys include the person, e.g. kate_shoe_size"))

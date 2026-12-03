@@ -465,6 +465,21 @@ pub(crate) async fn delete_person_in(
             .execute(&mut **tx)
             .await?;
     }
+    let reminder_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM reminders WHERE person_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for rid in reminder_ids {
+        let rev = next_rev(tx).await?;
+        sqlx::query("UPDATE reminders SET person_id = NULL, updated_at = ?, rev = ? WHERE id = ?")
+            .bind(now)
+            .bind(rev)
+            .bind(rid)
+            .execute(&mut **tx)
+            .await?;
+    }
     let rev = next_rev(tx).await?;
     sqlx::query("UPDATE people SET deleted_at = ?, updated_at = ?, rev = ? WHERE id = ?")
         .bind(now)

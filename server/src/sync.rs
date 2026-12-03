@@ -11,7 +11,10 @@ use crate::people::{
     GiftIdea, Person, blank_to_none, clean_nicknames, delete_person_in, gift_from,
     live_person_rows, person_from, person_key, write_person,
 };
+use crate::reminders::{Reminder, reminder_from};
 use crate::store::{Applied, Item, List, item_from, list_from, next_rev, now_ms};
+use crate::time::{parse_local, parse_naive};
+use chrono_tz::Tz;
 
 type Tx<'a> = Transaction<'a, Sqlite>;
 
@@ -25,6 +28,7 @@ pub struct Changes {
     pub people: Vec<Person>,
     pub gift_ideas: Vec<GiftIdea>,
     pub facts: Vec<Fact>,
+    pub reminders: Vec<Reminder>,
 }
 
 pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<Changes> {
@@ -49,6 +53,7 @@ pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<Changes> {
     let people = rows!("people", person_from);
     let gift_ideas = rows!("gift_ideas", gift_from);
     let facts = rows!("facts", fact_from);
+    let reminders = rows!("reminders", reminder_from);
     tx.commit().await?;
     let rev = lists
         .iter()
@@ -57,6 +62,7 @@ pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<Changes> {
         .chain(people.iter().map(|r| r.rev))
         .chain(gift_ideas.iter().map(|r| r.rev))
         .chain(facts.iter().map(|r| r.rev))
+        .chain(reminders.iter().map(|r| r.rev))
         .max()
         .unwrap_or(since);
     Ok(Changes {
@@ -66,6 +72,7 @@ pub async fn changes_since(pool: &SqlitePool, since: i64) -> Result<Changes> {
         people,
         gift_ideas,
         facts,
+        reminders,
     })
 }
 
@@ -551,5 +558,100 @@ pub async fn apply_pushed_fact(tx: &mut Tx<'_>, pushed: &Fact) -> Result<Applied
         return Ok(Applied::Applied);
     }
     insert_fact_row(tx, &row, false).await?;
+    Ok(Applied::Applied)
+}
+
+/// Applies one pushed reminder. `due_at` is re-derived from `due_local` in the server's zone
+/// (the client's is ignored). A pushed `done_at` only means "done" and the server stamps its
+/// own time (kept once set); a pushed `deleted_at` means cancel. A tombstone wins. A
+/// `person_id` that is unknown or gone (after following a merge redirect) is stored as null.
+pub async fn apply_pushed_reminder(tx: &mut Tx<'_>, tz: Tz, pushed: &Reminder) -> Result<Applied> {
+    // The naive times are kept as pushed: a daily 01:30 due on the spring-forward day fires at
+    // 02:30 (due_at) but stays 01:30, so the series isn't shifted an hour for good.
+    parse_local(&pushed.anchor_local, tz)?;
+    let (_, due_at) = parse_local(&pushed.due_local, tz)?;
+    let anchor_local = parse_naive(&pushed.anchor_local)?
+        .format("%Y-%m-%dT%H:%M")
+        .to_string();
+    let due_local = parse_naive(&pushed.due_local)?
+        .format("%Y-%m-%dT%H:%M")
+        .to_string();
+    let text = pushed.text.trim().to_string();
+    let person_id = match pushed.person_id.as_deref() {
+        Some(pid) => resolve_person(tx, pid).await?,
+        None => None,
+    };
+    let want_deleted = pushed.deleted_at.is_some();
+    let want_done = pushed.done_at.is_some();
+    let now = now_ms();
+    let existing = sqlx::query("SELECT * FROM reminders WHERE id = ?")
+        .bind(&pushed.id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|r| reminder_from(&r));
+    if let Some(cur) = existing {
+        if cur.deleted_at.is_some() {
+            return Ok(Applied::IgnoredTombstoned);
+        }
+        if !want_deleted
+            && cur.text == text
+            && cur.anchor_local == anchor_local
+            && cur.due_local == due_local
+            && cur.due_at == due_at
+            && cur.repeat == pushed.repeat
+            && cur.person_id == person_id
+            && cur.snoozed_until == pushed.snoozed_until
+            && cur.done_at.is_some() == want_done
+        {
+            return Ok(Applied::Unchanged);
+        }
+        let done_at = if want_done {
+            cur.done_at.or(Some(now))
+        } else {
+            None
+        };
+        let rev = next_rev(tx).await?;
+        sqlx::query(
+            "UPDATE reminders SET text = ?, anchor_local = ?, due_local = ?, due_at = ?,
+             repeat = ?, person_id = ?, snoozed_until = ?, done_at = ?, rev = ?, updated_at = ?,
+             deleted_at = ? WHERE id = ?",
+        )
+        .bind(&text)
+        .bind(&anchor_local)
+        .bind(&due_local)
+        .bind(due_at)
+        .bind(&pushed.repeat)
+        .bind(&person_id)
+        .bind(pushed.snoozed_until)
+        .bind(done_at)
+        .bind(rev)
+        .bind(now)
+        .bind(want_deleted.then_some(now))
+        .bind(&pushed.id)
+        .execute(&mut **tx)
+        .await?;
+        return Ok(Applied::Applied);
+    }
+    let rev = next_rev(tx).await?;
+    sqlx::query(
+        "INSERT INTO reminders (id, text, anchor_local, due_local, due_at, repeat, person_id,
+         snoozed_until, done_at, rev, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&pushed.id)
+    .bind(&text)
+    .bind(&anchor_local)
+    .bind(&due_local)
+    .bind(due_at)
+    .bind(&pushed.repeat)
+    .bind(&person_id)
+    .bind(pushed.snoozed_until)
+    .bind(want_done.then_some(now))
+    .bind(rev)
+    .bind(now)
+    .bind(now)
+    .bind(want_deleted.then_some(now))
+    .execute(&mut **tx)
+    .await?;
     Ok(Applied::Applied)
 }

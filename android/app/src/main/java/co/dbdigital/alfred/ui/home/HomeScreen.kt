@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +80,17 @@ private fun Context.openAppDetails() = startFirstAvailable(
     Intent(Settings.ACTION_SETTINGS),
 )
 
+private fun Context.openExactAlarmSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        startFirstAvailable(
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", packageName, null)),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+    } else {
+        openAppDetails()
+    }
+}
+
 private fun Context.openAssistantSettings() = startFirstAvailable(
     Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
     Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
@@ -93,16 +106,29 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
     var mic by remember { mutableStateOf(context.granted(Manifest.permission.RECORD_AUDIO)) }
     var calendar by remember { mutableStateOf(CALENDAR_PERMISSIONS.all { context.granted(it) }) }
     var isDefault by remember { mutableStateOf(readIsDefaultAssistant(context)) }
+    var notifications by remember { mutableStateOf(readNotificationsGranted(context)) }
+    var exactAlarms by remember { mutableStateOf(readExactAlarmsAllowed(context)) }
 
     fun refresh() {
         mic = context.granted(Manifest.permission.RECORD_AUDIO)
         calendar = CALENDAR_PERMISSIONS.all { context.granted(it) }
         isDefault = readIsDefaultAssistant(context)
+        notifications = readNotificationsGranted(context)
+        exactAlarms = readExactAlarmsAllowed(context)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+
+    LaunchedEffect(Unit) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (shouldAutoAskNotifications(Build.VERSION.SDK_INT, notifications, askedBefore(context, permission))) {
+            markAsked(context, permission)
+            notificationsLauncher.launch(permission)
+        }
+    }
 
     // Once denied with no rationale on offer, the system will not show the dialog again.
     fun permanentlyDenied(vararg permissions: String): Boolean {
@@ -112,7 +138,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
         }
     }
 
-    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured)
+    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured, notifications, exactAlarms)
 
     Column(
         Modifier.fillMaxSize()
@@ -160,6 +186,26 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: Hom
                 "Add server",
                 onOpenSettings,
             )
+
+            SetupRow(
+                "Notifications",
+                "So reminders and birthdays can show up.",
+                status.notificationsGranted,
+                "Allow notifications",
+            ) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permanentlyDenied(Manifest.permission.POST_NOTIFICATIONS)) {
+                    context.openAppDetails()
+                } else {
+                    markAsked(context, Manifest.permission.POST_NOTIFICATIONS)
+                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            SetupRow(
+                "Exact alarms",
+                "So reminders fire on the minute.",
+                status.exactAlarmsAllowed,
+                "Allow exact alarms",
+            ) { context.openExactAlarmSettings() }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

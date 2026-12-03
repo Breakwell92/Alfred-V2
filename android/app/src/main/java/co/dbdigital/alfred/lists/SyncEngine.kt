@@ -2,6 +2,8 @@ package co.dbdigital.alfred.lists
 
 import android.util.Log
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.reminders.ReminderEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +19,7 @@ fun interface SyncScheduler {
 }
 
 /**
- * The one sync for every cached entity (lists, items, people, gift ideas, facts). Each push
+ * The one sync for every cached entity (lists, items, people, gift ideas, facts, reminders). Each push
  * carries the dirty rows of every table and pulls everything changed since the last `rev`
  * the phone applied; [SyncDao.applySyncResult] merges the response. Repositories write dirty
  * rows and call [requestSync].
@@ -28,6 +30,8 @@ class SyncEngine(
     private val settings: SettingsRepository,
     private val syncState: SyncStateStore,
     private val scheduler: SyncScheduler,
+    /** Runs after every successful sync (the app re-plans reminder alarms from the fresh rows). */
+    private val onSynced: suspend () -> Unit = {},
 ) {
     private val syncLock = Mutex()
     private val _lastSyncFailed = MutableStateFlow(false)
@@ -46,7 +50,21 @@ class SyncEngine(
     }
 
     /** Pushes dirty rows and pulls changes; one sync runs at a time. */
-    suspend fun sync(): SyncResult = syncLock.withLock {
+    suspend fun sync(): SyncResult {
+        val result = syncLocked()
+        if (result == SyncResult.Ok) {
+            try {
+                onSynced()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "After-sync hook failed", e)
+            }
+        }
+        return result
+    }
+
+    private suspend fun syncLocked(): SyncResult = syncLock.withLock {
         val (url, token) = serverConfig() ?: run {
             _lastSyncFailed.value = false
             _lastSyncResult.value = SyncResult.NotConfigured
@@ -87,16 +105,18 @@ class SyncEngine(
             people = dirty.people.map { it.toWire() },
             giftIdeas = dirty.giftIdeas.map { it.toWire() },
             facts = dirty.facts.map { it.toWire() },
+            reminders = dirty.reminders.map { it.toWire() },
         )
         val response = api.push(url, token, batch)
         // A 2xx confirms every pushed row (applied, unchanged, merged or deliberately ignored),
         // but only for entity types the server answered for: an M2 server drops people, gift
-        // ideas and facts without storing them, and they must stay dirty until an M3 server.
+        // ideas, facts and reminders without storing them, and they must stay dirty until an M3 server.
         dao.applySyncResult(
             pushed = dirty.copy(
                 people = if (response.people != null) dirty.people else emptyList(),
                 giftIdeas = if (response.giftIdeas != null) dirty.giftIdeas else emptyList(),
                 facts = if (response.facts != null) dirty.facts else emptyList(),
+                reminders = if (response.reminders != null) dirty.reminders else emptyList(),
             ),
             incoming = IncomingRows(
                 lists = response.lists.map { it.toEntity() },
@@ -104,10 +124,11 @@ class SyncEngine(
                 people = response.people.orEmpty().map { it.toEntity() },
                 giftIdeas = response.giftIdeas.orEmpty().map { it.toEntity() },
                 facts = response.facts.orEmpty().map { it.toEntity() },
+                reminders = response.reminders.orEmpty().map { it.toEntity() },
             ),
         )
         syncState.setSince(response.rev)
-        return response.people != null && response.giftIdeas != null && response.facts != null
+        return response.people != null && response.giftIdeas != null && response.facts != null && response.reminders != null
     }
 
     private suspend fun serverConfig(): Pair<String, String>? {
@@ -238,5 +259,38 @@ internal fun SyncFact.toEntity() = FactEntity(
     updatedAt = updatedAt,
     deletedAt = deletedAt,
     mergedInto = mergedInto,
+    dirty = false,
+)
+
+internal fun ReminderEntity.toWire() = SyncReminder(
+    id = id,
+    text = text,
+    anchorLocal = anchorLocal,
+    dueLocal = dueLocal,
+    dueAt = dueAt,
+    repeat = repeat,
+    personId = personId,
+    snoozedUntil = snoozedUntil,
+    doneAt = doneAt,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+internal fun SyncReminder.toEntity() = ReminderEntity(
+    id = id,
+    text = text,
+    anchorLocal = anchorLocal,
+    dueLocal = dueLocal,
+    dueAt = dueAt,
+    repeat = repeat,
+    personId = personId,
+    snoozedUntil = snoozedUntil,
+    doneAt = doneAt,
+    rev = rev,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
     dirty = false,
 )

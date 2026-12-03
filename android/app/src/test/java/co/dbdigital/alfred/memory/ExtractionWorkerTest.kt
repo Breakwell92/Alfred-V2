@@ -120,6 +120,22 @@ class ExtractionWorkerTest {
         assertEquals(2, env.db.peopleDao().livePeopleNow().size)
     }
 
+    @Test fun skipsWhatPeopleAlreadyHolds() = runBlocking {
+        env.syncWith(SyncResponse(3, people = listOf(serverPerson("P1", "Rachel", 1, relationship = "mother"))))
+        queue()
+        extractor.reply = {
+            listOf(
+                ExtractedFact("mother_name", "Rachel", null),
+                ExtractedFact("rachel_birthday", "29th of June", "Rachel"),
+                ExtractedFact("rachel_shoe_size", "5", "Rachel"),
+            )
+        }
+
+        runner.run()
+
+        assertEquals(listOf("rachel_shoe_size"), memory.facts().first().map { it.key })
+    }
+
     @Test fun transcriptDeletedAfterSuccess() = runBlocking {
         queue("Dan: first")
         queue("Dan: second")

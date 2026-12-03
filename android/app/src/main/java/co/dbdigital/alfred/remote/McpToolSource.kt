@@ -35,6 +35,7 @@ class McpToolSource(
     private val clientFactory: (url: String, token: String) -> McpClient,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
+    private val onReminderToolUsed: () -> Unit = {},
 ) : ToolSource {
     override val id = ID
 
@@ -100,7 +101,10 @@ class McpToolSource(
     override suspend fun callTool(name: String, args: JsonObject): ToolResult {
         val c = client ?: return NO_ANSWER
         return try {
-            withTimeout(CALL_TIMEOUT_MS) { c.callTool(name, args) }.also { _usedListTool.value = true }
+            withTimeout(CALL_TIMEOUT_MS) { c.callTool(name, args) }.also { result ->
+                _usedListTool.value = true
+                if (!result.isError && name in REMINDER_WRITE_TOOLS) onReminderToolUsed()
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive() // an outer timeout, not ours
             Log.w(TAG, "Server call $name timed out")
@@ -172,5 +176,8 @@ class McpToolSource(
         val TOKEN_REJECTED =
             ToolResult(listOf("The Alfred server rejected Alfred's token. Check it in Settings."), isError = true)
         private const val TAG = "Alfred/Remote"
+
+        /** Server tools that change reminders; the phone syncs straight after one so it can plan the alarm. */
+        private val REMINDER_WRITE_TOOLS = setOf("add_reminder", "cancel_reminder", "snooze_reminder")
     }
 }

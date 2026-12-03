@@ -39,6 +39,7 @@ object ClaudeMapping {
     /** Claude's structured-output limits per request: more strict tools or optional parameters than this is a 400. */
     const val MAX_STRICT_TOOLS = 20
     const val MAX_STRICT_OPTIONAL_PARAMS = 24
+    private val READ_ONLY_PREFIXES = listOf("list_", "recall_", "find_", "upcoming_")
 
     /** The server's reachability check is for the app, not for Claude. */
     private val EXCLUDED_TOOLS = setOf("ping", "server_ping")
@@ -122,7 +123,9 @@ object ClaudeMapping {
 
     /**
      * Tools with no parameters gain nothing from strict mode, so only tools with at least one property are strict.
-     * If that still breaks Claude's limits, strict is dropped from the tools with the most optional parameters first.
+     * If that still breaks Claude's limits, strict is dropped from read-only tools first (names starting `list_`,
+     * `recall_`, `find_` or `upcoming_`: a wrong argument there is harmless), then from the tools with the most
+     * optional parameters.
      */
     internal fun strictToolNames(tools: List<LlmTool>): Set<String> {
         val candidates = tools.filter { propertyNames(it).isNotEmpty() }.toMutableList()
@@ -131,7 +134,7 @@ object ClaudeMapping {
             return candidates.mapTo(LinkedHashSet()) { it.name }
         }
         // Stable sort keeps the original order among ties, so the result is deterministic.
-        val dropOrder = candidates.sortedByDescending(::optionalCount)
+        val dropOrder = candidates.sortedWith(compareByDescending<LlmTool> { isReadOnly(it) }.thenByDescending(::optionalCount))
         val dropped = mutableListOf<String>()
         for (tool in dropOrder) {
             if (candidates.size <= MAX_STRICT_TOOLS && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) break
@@ -141,6 +144,8 @@ object ClaudeMapping {
         Log.w(TAG, "Strict tool limits exceeded: sending ${dropped.joinToString()} without strict")
         return candidates.mapTo(LinkedHashSet()) { it.name }
     }
+
+    private fun isReadOnly(tool: LlmTool): Boolean = READ_ONLY_PREFIXES.any { tool.name.startsWith(it) }
 
     private fun propertyNames(tool: LlmTool): Set<String> =
         (tool.inputSchema["properties"] as? JsonObject)?.keys ?: emptySet()
@@ -152,7 +157,7 @@ object ClaudeMapping {
     }
 
     private fun toTool(tool: LlmTool, strict: Boolean): Tool {
-        val schema = mapper.readValue(tool.inputSchema.toString(), Tool.InputSchema::class.java)
+        val schema = mapper.readValue(requiredFirst(tool.inputSchema).toString(), Tool.InputSchema::class.java)
             .toBuilder()
             .putAdditionalProperty("additionalProperties", JsonValue.from(false))
             .build()
@@ -162,6 +167,21 @@ object ClaudeMapping {
             .inputSchema(schema)
             .apply { if (strict) strict(true) }
             .build()
+    }
+
+    /**
+     * Strict mode makes Claude write properties in the order the schema lists them, and the server lists them
+     * alphabetically. A required `name` after an optional `birthday` meant Claude, writing the name first, could
+     * never add the birthday. Required properties go first (in `required` order), then the rest as they were.
+     */
+    internal fun requiredFirst(schema: JsonObject): JsonObject {
+        val props = schema["properties"] as? JsonObject ?: return schema
+        val required = (schema["required"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.filter { it in props } ?: return schema
+        val ordered = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+        required.forEach { ordered[it] = props.getValue(it) }
+        props.forEach { (k, v) -> if (k !in ordered) ordered[k] = v }
+        return JsonObject(LinkedHashMap(schema).apply { put("properties", JsonObject(ordered)) })
     }
 
     private fun toJsonObject(value: JsonValue): JsonObject =
