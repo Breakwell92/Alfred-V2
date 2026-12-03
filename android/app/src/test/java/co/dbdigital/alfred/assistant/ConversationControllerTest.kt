@@ -555,7 +555,7 @@ class ConversationControllerTest {
     )
 
     /** Keywords settle "yes"/"no"; anything else falls back to UNCLEAR. */
-    private val classifier = AnswerClassifier(AnswerFallback { _, _ -> Answer.UNCLEAR })
+    private val classifier = AnswerClassifier(AnswerFallback { Answer.UNCLEAR })
 
     private fun TestScope.confirmingController(
         input: SpeechInput,

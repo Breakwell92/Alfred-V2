@@ -66,7 +66,7 @@ class ConversationController(
     private val scope: CoroutineScope,
     private val followUpWindowMs: Long = 6000,
     /** Decides what Dan's answer to a read-back means. The default settles by keywords alone (anything else is unclear). */
-    private val classifier: AnswerClassifier = AnswerClassifier(AnswerFallback { _, _ -> Answer.UNCLEAR }),
+    private val classifier: AnswerClassifier = AnswerClassifier(AnswerFallback { Answer.UNCLEAR }),
     /** The Alfred server's tools; null leaves them out (tests that don't need them). */
     private val remote: McpToolSource? = null,
     /** Reads the facts and people for the memory summary; null leaves the summary out. */
@@ -293,7 +293,7 @@ class ConversationController(
         repeat(2) { attempt ->
             val heard = listen(followUp = true, windowMs = CONFIRM_WINDOW_MS)
             if (heard is Heard.Text) {
-                when (classifier.classify(heard.text, draft)) {
+                when (classifier.classify(heard.text)) {
                     Answer.YES -> return ConfirmOutcome.Yes
                     Answer.NO -> return ConfirmOutcome.No
                     Answer.CHANGE -> return ConfirmOutcome.Change(heard.text)

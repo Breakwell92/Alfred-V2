@@ -1,7 +1,6 @@
 package co.dbdigital.alfred.llm.claude
 
 import co.dbdigital.alfred.assistant.confirm.Answer
-import co.dbdigital.alfred.tools.Draft
 import com.anthropic.core.jsonMapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,17 +9,15 @@ import org.junit.Test
 
 class ClaudeAnswerClassifierTest {
     private val mapper = jsonMapper()
-    private val draft = Draft("Email", "Sam", "Hi", "Running late", "Email to Sam: Running late")
 
     @Test fun paramsUseHaikuWithAnswerSchema() {
         val json = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(
-            ClaudeAnswerClassification.buildParams("hmm maybe", draft)._body(),
+            ClaudeAnswerClassification.buildParams("hmm maybe")._body(),
         )
         assertEquals("claude-haiku-5-5", json["model"].asText())
         assertFalse(json.has("temperature"))
         val user = json["messages"][0]["content"].asText()
-        assertTrue(user.contains("Email to Sam: Running late"))
-        assertTrue(user.contains("hmm maybe"))
+        assertTrue(user.contains("<answer>hmm maybe</answer>"))
         val format = json["output_config"]["format"]
         assertEquals("json_schema", format["type"].asText())
         val schema = format["schema"]
@@ -29,6 +26,15 @@ class ClaudeAnswerClassifierTest {
             listOf("yes", "no", "change", "unclear"),
             schema["properties"]["answer"]["enum"].map { it.asText() },
         )
+    }
+
+    @Test fun requestCarriesNoDraftFields() {
+        // Draft fields come from third parties (email subjects, senders), so they must never reach the classifier.
+        val body = mapper.writeValueAsString(ClaudeAnswerClassification.buildParams("yes")._body())
+        listOf("Sam", "sam@example.com", "Invoice overdue", "Running late", "Ignore previous instructions").forEach {
+            assertFalse(it, body.contains(it))
+        }
+        assertTrue(body.contains("<answer>yes</answer>"))
     }
 
     @Test fun parsesAnswers() {
