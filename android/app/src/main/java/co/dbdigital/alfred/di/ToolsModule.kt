@@ -2,6 +2,10 @@ package co.dbdigital.alfred.di
 
 import co.dbdigital.alfred.assistant.ActivityStarter
 import co.dbdigital.alfred.assistant.SessionActivityStarter
+import co.dbdigital.alfred.contacts.AndroidContactsReader
+import co.dbdigital.alfred.contacts.ContactsReader
+import co.dbdigital.alfred.contacts.DaoLivePeople
+import co.dbdigital.alfred.contacts.LivePeople
 import co.dbdigital.alfred.remote.McpToolSource
 import co.dbdigital.alfred.tools.LocalTool
 import co.dbdigital.alfred.tools.LocalToolSource
@@ -12,6 +16,7 @@ import co.dbdigital.alfred.tools.local.calendar.AndroidCalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CreateEventTool
 import co.dbdigital.alfred.tools.local.calendar.ListEventsTool
+import co.dbdigital.alfred.tools.local.contacts.FindContactTool
 import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
 import dagger.Binds
 import dagger.Module
@@ -39,6 +44,15 @@ abstract class ToolsBindingsModule {
 
     @Binds @IntoSet
     abstract fun createEvent(tool: CreateEventTool): LocalTool
+
+    @Binds @IntoSet
+    abstract fun findContact(tool: FindContactTool): LocalTool
+
+    @Binds
+    abstract fun contactsReader(impl: AndroidContactsReader): ContactsReader
+
+    @Binds
+    abstract fun livePeople(impl: DaoLivePeople): LivePeople
 
     @Binds
     abstract fun calendarGateway(impl: AndroidCalendarGateway): CalendarGateway
