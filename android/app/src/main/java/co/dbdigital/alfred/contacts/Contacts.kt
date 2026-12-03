@@ -3,6 +3,7 @@ package co.dbdigital.alfred.contacts
 import co.dbdigital.alfred.lists.PeopleDao
 import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.memory.matchPerson
+import co.dbdigital.alfred.people.personKey
 import javax.inject.Inject
 
 data class PhoneNumber(val number: String, val isMobile: Boolean)
@@ -30,18 +31,49 @@ sealed interface ContactMatch {
 }
 
 /**
- * Finds the one contact [query] means: the exact full name, then a first name only one contact has,
- * then a People entry ("my mum", a nickname) and that person's name. More than one candidate is
+ * Finds the one contact [query] means. Two routes: the contact's own name (exact full name, then a
+ * first name only one contact has) and People ("my mum" by relationship, or a nickname) leading to that
+ * person's name. If both routes find a contact and they differ, or either finds several, the answer is
  * [ContactMatch.Many]; nothing is ever guessed.
  */
 fun resolveContact(query: String, contacts: List<PhoneContact>, people: List<PersonEntity>): ContactMatch {
     val q = query.trim()
     if (q.isEmpty()) return ContactMatch.None
-    val direct = matchByName(q, contacts)
-    if (direct != ContactMatch.None) return direct
-    val personId = matchPerson(q, people) ?: return ContactMatch.None
-    val person = people.firstOrNull { it.id == personId } ?: return ContactMatch.None
-    return matchByName(person.name.trim(), contacts)
+    return combine(matchByName(q, contacts), matchViaPeople(q, contacts, people))
+}
+
+private fun combine(a: ContactMatch, b: ContactMatch): ContactMatch = when {
+    a == ContactMatch.None -> b
+    b == ContactMatch.None -> a
+    a is ContactMatch.One && b is ContactMatch.One && a.contact == b.contact -> a
+    else -> ContactMatch.Many((namesOf(a) + namesOf(b)).distinct())
+}
+
+private fun namesOf(m: ContactMatch): List<String> = when (m) {
+    is ContactMatch.One -> listOf(m.contact.name)
+    is ContactMatch.Many -> m.names
+    ContactMatch.None -> emptyList()
+}
+
+private fun matchViaPeople(q: String, contacts: List<PhoneContact>, people: List<PersonEntity>): ContactMatch {
+    val matched: List<PersonEntity> = matchPerson(q, people)?.let { id -> people.filter { it.id == id } }
+        ?: relationshipMatches(q, people)
+    return matched.map { matchByName(it.name.trim(), contacts) }.fold(ContactMatch.None as ContactMatch, ::combine)
+}
+
+private val RELATIONSHIP_GROUPS = listOf(
+    setOf("mum", "mom", "mam", "mummy", "mother"),
+    setOf("dad", "daddy", "father"),
+    setOf("nan", "nana", "gran", "granny", "grandma", "grandmother"),
+    setOf("grandad", "grandpa", "grandfather"),
+)
+
+private fun relationshipMatches(q: String, people: List<PersonEntity>): List<PersonEntity> {
+    val key = personKey(q)
+    if (!key.startsWith("my ")) return emptyList()
+    val word = key.removePrefix("my ")
+    val group = RELATIONSHIP_GROUPS.firstOrNull { word in it } ?: setOf(word)
+    return people.filter { p -> p.relationship?.let(::personKey) in group }
 }
 
 private fun matchByName(name: String, contacts: List<PhoneContact>): ContactMatch {

@@ -41,8 +41,29 @@ class ContactResolverTest {
 
     @Test fun myMumViaPeople() {
         val rachel = contact("Rachel Breakwell", mobile("07700 900111"))
-        val r = resolveContact("my mum", listOf(sam, rachel), listOf(person("Rachel", relationship = "mum"), person("Sam", "friend")))
+        val r = resolveContact("my mum", listOf(sam, rachel), listOf(person("Rachel", relationship = "mother"), person("Sam", "friend")))
         assertEquals(ContactMatch.One(rachel), r)
+    }
+
+    @Test fun relationshipAliases() {
+        val rachel = contact("Rachel Breakwell", mobile("07700 900111"))
+        val pete = contact("Pete Breakwell", mobile("07700 900222"))
+        assertEquals(ContactMatch.One(rachel), resolveContact("my mother", listOf(rachel, pete), listOf(person("Rachel", "mum"))))
+        assertEquals(ContactMatch.One(pete), resolveContact("my dad", listOf(rachel, pete), listOf(person("Pete", "father"))))
+        assertEquals(ContactMatch.None, resolveContact("my dad", listOf(rachel, pete), listOf(person("Rachel", "mum"))))
+    }
+
+    @Test fun differingRoutesAreMany() {
+        val kate = contact("Kate Smith", mobile("07700 900123"))
+        val katherine = contact("Katherine Jones", mobile("07700 900999"))
+        val r = resolveContact("Kate", listOf(kate, katherine), listOf(person("Katherine Jones", nicknames = listOf("Kate"))))
+        assertEquals(ContactMatch.Many(listOf("Kate Smith", "Katherine Jones")), r)
+    }
+
+    @Test fun sameContactByBothRoutesIsOne() {
+        val kate = contact("Kate Smith", mobile("07700 900123"))
+        val r = resolveContact("Kate", listOf(kate), listOf(person("Kate Smith", nicknames = listOf("Kate"))))
+        assertEquals(ContactMatch.One(kate), r)
     }
 
     @Test fun nicknameViaPeople() {
