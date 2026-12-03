@@ -25,6 +25,7 @@ class ToolLoopConfirmationTest {
         override suspend fun listTools() = listOf(
             ToolDefinition("send_x", "send", buildJsonObject { }, requiresConfirmation = true),
             ToolDefinition("plain", "plain", buildJsonObject { }),
+            ToolDefinition("secret", "hidden helper", buildJsonObject { }, hidden = true),
         )
         override suspend fun callTool(name: String, args: JsonObject): ToolResult {
             calls += name to args
@@ -125,6 +126,15 @@ class ToolLoopConfirmationTest {
         assertEquals(listOf("start", "end", "start", "end"), events)
         assertEquals(listOf("a", "b", "c"), r.results.map { it.callId })
         assertEquals(2, r.handlerCalls)
+    }
+
+    @Test
+    fun toolNotOfferedIsRefusedWithoutRunning() = runTest {
+        val r = run(FakeSource { ready() }, calls(call("1", "secret"), call("2", "made_up"))) { ConfirmOutcome.Yes }
+        assertTrue(r.source.calls.isEmpty())
+        assertEquals(0, r.handlerCalls)
+        assertEquals(listOf("That tool isn't available.", "That tool isn't available."), r.results.map { it.content })
+        assertTrue(r.results.all { it.isError })
     }
 
     @Test

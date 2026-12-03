@@ -30,7 +30,18 @@ class ToolRegistry(private val sources: List<ToolSource>) {
 
     suspend fun tools(): List<ToolDefinition> = entries().values.map { it.definition }.filterNot { it.hidden }
 
+    /** Runs a tool that needs no confirmation. A confirmable tool is refused here: it only runs via [callConfirmed]. */
     suspend fun call(name: String, args: JsonObject): ToolResult {
+        val entry = entries()[name] ?: return ToolResult(listOf("Unknown tool: $name"), isError = true)
+        if (entry.definition.requiresConfirmation) {
+            Log.w(TAG, "Refused unconfirmed call to $name")
+            return ToolResult(listOf(NEEDS_CONFIRMATION), isError = true)
+        }
+        return entry.source.callTool(entry.sourceName, args)
+    }
+
+    /** Runs a tool after Dan said yes to its read-back. Only [ToolLoop]'s confirmation path calls this. */
+    suspend fun callConfirmed(name: String, args: JsonObject): ToolResult {
         val entry = entries()[name] ?: return ToolResult(listOf("Unknown tool: $name"), isError = true)
         return entry.source.callTool(entry.sourceName, args)
     }
@@ -43,5 +54,6 @@ class ToolRegistry(private val sources: List<ToolSource>) {
     private companion object {
         const val TAG = "Alfred/Tools"
         const val SERVER_SOURCE_ID = "server"
+        const val NEEDS_CONFIRMATION = "That needs Dan's yes first, so it wasn't run."
     }
 }

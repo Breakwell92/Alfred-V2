@@ -44,12 +44,13 @@ class ToolLoop(
                 return ToolLoopOutcome(messages, reply.text)
             }
             val results = coroutineScope {
-                val plain = calls.filter { byName[it.name]?.requiresConfirmation != true }
+                // Fail closed: a name that wasn't offered (unknown, or hidden like preview_email) never reaches the registry.
+                val plain = calls.filter { byName[it.name]?.requiresConfirmation == false }
                     .associateWith { call -> async { execute(call) } }
                 // Confirmable calls run one at a time, in call order, so Dan hears one question at a time.
                 val confirmed = calls.filter { byName[it.name]?.requiresConfirmation == true }
                     .associateWith { call -> executeConfirmed(call, confirm) }
-                calls.map { plain[it]?.await() ?: confirmed.getValue(it) }
+                calls.map { plain[it]?.await() ?: confirmed[it] ?: notAvailable(it) }
             }
             messages += Message(Role.USER, results)
         }
@@ -77,7 +78,7 @@ class ToolLoop(
                     if (prepared.draft.body.length > MAX_SEND_CHARS) {
                         ToolResult(listOf(ConfirmationText.TOO_LONG), isError = true)
                     } else when (val outcome = confirm.confirm(prepared.draft)) {
-                        ConfirmOutcome.Yes -> registry.call(call.name, prepared.args)
+                        ConfirmOutcome.Yes -> registry.callConfirmed(call.name, prepared.args)
                         ConfirmOutcome.No -> ToolResult(listOf(ConfirmationText.NO), isError = true)
                         is ConfirmOutcome.Change -> ToolResult(listOf(ConfirmationText.change(outcome.words)), isError = true)
                         ConfirmOutcome.Unclear -> ToolResult(listOf(ConfirmationText.UNCLEAR), isError = true)
@@ -92,6 +93,9 @@ class ToolLoop(
         return finish(call, result)
     }
 
+    private fun notAvailable(call: Part.ToolCall): Part.ToolResultPart =
+        finish(call, ToolResult(listOf(NOT_AVAILABLE), isError = true))
+
     private fun finish(call: Part.ToolCall, result: ToolResult): Part.ToolResultPart {
         // Arguments and message bodies are deliberately not logged.
         Log.i(TAG, "Tool result ${call.name} isError=${result.isError}")
@@ -100,5 +104,6 @@ class ToolLoop(
 
     private companion object {
         const val TAG = "Alfred/Tools"
+        const val NOT_AVAILABLE = "That tool isn't available."
     }
 }
