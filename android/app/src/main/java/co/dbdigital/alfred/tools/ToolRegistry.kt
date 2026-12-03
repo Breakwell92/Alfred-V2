@@ -35,6 +35,11 @@ class ToolRegistry(private val sources: List<ToolSource>) {
         return entry.source.callTool(entry.sourceName, args)
     }
 
+    suspend fun prepare(name: String, args: JsonObject): Prepared {
+        val entry = entries()[name] ?: return Prepared.Refused("Unknown tool: $name")
+        return entry.source.prepare(entry.sourceName, args)
+    }
+
     private companion object {
         const val TAG = "Alfred/Tools"
         const val SERVER_SOURCE_ID = "server"

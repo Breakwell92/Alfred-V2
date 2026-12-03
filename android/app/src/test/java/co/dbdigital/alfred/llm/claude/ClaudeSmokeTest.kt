@@ -7,6 +7,7 @@ import co.dbdigital.alfred.llm.Message
 import co.dbdigital.alfred.llm.Part
 import co.dbdigital.alfred.llm.Role
 import co.dbdigital.alfred.llm.SystemPrompt
+import co.dbdigital.alfred.tools.ConfirmOutcome
 import co.dbdigital.alfred.tools.ConfirmationHandler
 import co.dbdigital.alfred.tools.LocalToolSource
 import co.dbdigital.alfred.tools.ToolLoop
@@ -42,13 +43,14 @@ class ClaudeSmokeTest {
         val settings = SettingsRepository(dataStore, FakeKeyCipher()).apply { setApiKey(key) }
         val clock = Clock.systemDefaultZone()
         val registry = ToolRegistry(listOf(LocalToolSource(setOf(GetCurrentTimeTool(clock)))))
-        val loop = ToolLoop(ClaudeProvider(settings), registry, ConfirmationHandler { _, _ -> true })
+        val loop = ToolLoop(ClaudeProvider(settings), registry)
 
         val now = ZonedDateTime.now(clock)
         val outcome = loop.run(
             listOf(Message(Role.USER, listOf(Part.Text("What's the time?")))),
             SystemPrompt.STATIC,
             SystemPrompt.dynamic(now),
+            ConfirmationHandler { ConfirmOutcome.No },
         )
 
         println("Alfred: ${outcome.replyText}")

@@ -4,7 +4,6 @@ import co.dbdigital.alfred.llm.LlmProvider
 import co.dbdigital.alfred.llm.claude.ClaudeFactExtractor
 import co.dbdigital.alfred.llm.claude.ClaudeProvider
 import co.dbdigital.alfred.memory.FactExtractor
-import co.dbdigital.alfred.tools.ConfirmationHandler
 import co.dbdigital.alfred.tools.ToolLoop
 import co.dbdigital.alfred.tools.ToolRegistry
 import dagger.Binds
@@ -28,6 +27,6 @@ abstract class LlmBindingsModule {
 @InstallIn(SingletonComponent::class)
 object LlmModule {
     @Provides @Singleton
-    fun toolLoop(provider: LlmProvider, registry: ToolRegistry, confirm: ConfirmationHandler): ToolLoop =
-        ToolLoop(provider, registry, confirm)
+    fun toolLoop(provider: LlmProvider, registry: ToolRegistry): ToolLoop =
+        ToolLoop(provider, registry)
 }

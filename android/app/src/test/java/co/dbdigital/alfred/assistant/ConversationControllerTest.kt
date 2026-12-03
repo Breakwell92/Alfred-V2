@@ -94,7 +94,7 @@ class ConversationControllerTest {
         ConversationController(
             input = input,
             output = output,
-            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            loop = ToolLoop(provider, ToolRegistry(emptyList())),
             clock = clock,
             scope = backgroundScope,
         )
@@ -130,7 +130,7 @@ class ConversationControllerTest {
         val c = ConversationController(
             input = input,
             output = FakeSpeechOutput(),
-            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            loop = ToolLoop(provider, ToolRegistry(emptyList())),
             clock = ticking,
             scope = backgroundScope,
         )
@@ -372,7 +372,7 @@ class ConversationControllerTest {
     ) = ConversationController(
         input = input,
         output = FakeSpeechOutput(),
-        loop = ToolLoop(provider, ToolRegistry(listOf(remote)), { _, _ -> true }),
+        loop = ToolLoop(provider, ToolRegistry(listOf(remote))),
         clock = clock,
         scope = backgroundScope,
         remote = remote,
@@ -453,7 +453,7 @@ class ConversationControllerTest {
         ConversationController(
             input = input,
             output = FakeSpeechOutput(),
-            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            loop = ToolLoop(provider, ToolRegistry(emptyList())),
             clock = clock,
             scope = backgroundScope,
             memorySnapshot = snapshot,
@@ -502,7 +502,7 @@ class ConversationControllerTest {
         val c = ConversationController(
             input = FakeSpeechInput(listOf(SpeechEvent.Final("my car reg is XY34 ZZZ"))),
             output = FakeSpeechOutput(),
-            loop = ToolLoop(provider, ToolRegistry(emptyList()), { _, _ -> true }),
+            loop = ToolLoop(provider, ToolRegistry(emptyList())),
             clock = clock,
             scope = backgroundScope,
             onConversationEnded = { ended += it },

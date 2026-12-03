@@ -20,6 +20,8 @@ import co.dbdigital.alfred.speech.SpeechErrorKind
 import co.dbdigital.alfred.speech.SpeechEvent
 import co.dbdigital.alfred.speech.SpeechInput
 import co.dbdigital.alfred.speech.SpeechOutput
+import co.dbdigital.alfred.tools.ConfirmOutcome
+import co.dbdigital.alfred.tools.ConfirmationHandler
 import co.dbdigital.alfred.tools.ToolLoop
 import java.time.Clock
 import java.time.ZonedDateTime
@@ -225,7 +227,7 @@ class ConversationController(
                 val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
                 SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable, memory?.await())
             }.also { dynamicSystem = it }
-            loop.run(history, SystemPrompt.STATIC, dynamic)
+            loop.run(history, SystemPrompt.STATIC, dynamic, NOT_YET_CONFIRMABLE)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {
@@ -307,6 +309,9 @@ class ConversationController(
     }
 
     companion object {
+        /** Placeholder until spoken confirmation is wired in: nothing confirmable can run. */
+        private val NOT_YET_CONFIRMABLE = ConfirmationHandler { ConfirmOutcome.No }
+
         /** How long an error stays on screen after it has been spoken, before the overlay closes. */
         const val ERROR_CLOSE_DELAY_MS = 1500L
 

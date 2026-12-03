@@ -18,11 +18,15 @@ data class ToolLoopOutcome(val history: List<Message>, val replyText: String)
 class ToolLoop(
     private val provider: LlmProvider,
     private val registry: ToolRegistry,
-    private val confirm: ConfirmationHandler,
     private val maxRounds: Int = 6,
 ) {
     /** [history] already ends with the new USER message. */
-    suspend fun run(history: List<Message>, system: String, dynamicSystem: String): ToolLoopOutcome {
+    suspend fun run(
+        history: List<Message>,
+        system: String,
+        dynamicSystem: String,
+        confirm: ConfirmationHandler,
+    ): ToolLoopOutcome {
         val definitions = registry.tools()
         val byName = definitions.associateBy { it.name }
         val llmTools = definitions.map { LlmTool(it.name, it.description, it.inputSchema) }
@@ -40,29 +44,58 @@ class ToolLoop(
                 return ToolLoopOutcome(messages, reply.text)
             }
             val results = coroutineScope {
-                calls.map { call -> async { execute(call, byName[call.name]) } }.awaitAll()
+                val plain = calls.filter { byName[it.name]?.requiresConfirmation != true }
+                    .associateWith { call -> async { execute(call) } }
+                // Confirmable calls run one at a time, in call order, so Dan hears one question at a time.
+                val confirmed = calls.filter { byName[it.name]?.requiresConfirmation == true }
+                    .associateWith { call -> executeConfirmed(call, confirm) }
+                calls.map { plain[it]?.await() ?: confirmed.getValue(it) }
             }
             messages += Message(Role.USER, results)
         }
         return ToolLoopOutcome(messages, "Sorry, I couldn't finish that.")
     }
 
-    private suspend fun execute(call: Part.ToolCall, def: ToolDefinition?): Part.ToolResultPart {
-        Log.i(TAG, "Tool call ${call.name} args=${call.input}")
+    private suspend fun execute(call: Part.ToolCall): Part.ToolResultPart {
+        Log.i(TAG, "Tool call ${call.name}")
         val result = try {
-            if (def != null && def.requiresConfirmation && !confirm.confirm(def, call.input)) {
-                ToolResult(listOf("Dan declined"), isError = true)
-            } else {
-                registry.call(call.name, call.input)
+            registry.call(call.name, call.input)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ToolResult(listOf(e.message ?: e.javaClass.simpleName), isError = true)
+        }
+        return finish(call, result)
+    }
+
+    private suspend fun executeConfirmed(call: Part.ToolCall, confirm: ConfirmationHandler): Part.ToolResultPart {
+        Log.i(TAG, "Confirmable tool call ${call.name}")
+        val result = try {
+            when (val prepared = registry.prepare(call.name, call.input)) {
+                is Prepared.Refused -> ToolResult(listOf(prepared.message), isError = true)
+                is Prepared.Ready ->
+                    if (prepared.draft.body.length > MAX_SEND_CHARS) {
+                        ToolResult(listOf(ConfirmationText.TOO_LONG), isError = true)
+                    } else when (val outcome = confirm.confirm(prepared.draft)) {
+                        ConfirmOutcome.Yes -> registry.call(call.name, prepared.args)
+                        ConfirmOutcome.No -> ToolResult(listOf(ConfirmationText.NO), isError = true)
+                        is ConfirmOutcome.Change -> ToolResult(listOf(ConfirmationText.change(outcome.words)), isError = true)
+                        ConfirmOutcome.Unclear -> ToolResult(listOf(ConfirmationText.UNCLEAR), isError = true)
+                        ConfirmOutcome.Interrupted -> ToolResult(listOf(ConfirmationText.INTERRUPTED), isError = true)
+                    }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ToolResult(listOf(e.message ?: e.javaClass.simpleName), isError = true)
         }
-        val content = result.content.joinToString("\n")
-        Log.i(TAG, "Tool result ${call.name} isError=${result.isError} ${content.take(200)}")
-        return Part.ToolResultPart(call.id, content, result.isError)
+        return finish(call, result)
+    }
+
+    private fun finish(call: Part.ToolCall, result: ToolResult): Part.ToolResultPart {
+        // Arguments and message bodies are deliberately not logged.
+        Log.i(TAG, "Tool result ${call.name} isError=${result.isError}")
+        return Part.ToolResultPart(call.id, result.content.joinToString("\n"), result.isError)
     }
 
     private companion object {

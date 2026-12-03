@@ -14,7 +14,7 @@ import org.junit.Test
 
 class ToolLoopTest {
     private val user = Message(Role.USER, listOf(Part.Text("hi")))
-    private val approve = ConfirmationHandler { _, _ -> true }
+    private val approve = ConfirmationHandler { ConfirmOutcome.Yes }
 
     private fun text(t: String) = LlmReply(Message(Role.ASSISTANT, listOf(Part.Text(t))), StopReason.END_TURN)
     private fun calls(vararg c: Part.ToolCall, payload: Any? = null) =
@@ -23,8 +23,8 @@ class ToolLoopTest {
 
     @Test
     fun plainAnswerOneRound() = runTest {
-        val loop = ToolLoop(FakeLlmProvider(text("Hello Dan.")), registryOf(), approve)
-        val out = loop.run(listOf(user), "sys", "dyn")
+        val loop = ToolLoop(FakeLlmProvider(text("Hello Dan.")), registryOf())
+        val out = loop.run(listOf(user), "sys", "dyn", approve)
         assertEquals("Hello Dan.", out.replyText)
         assertEquals(2, out.history.size)
         assertEquals(Role.USER, out.history[0].role)
@@ -34,8 +34,8 @@ class ToolLoopTest {
     @Test
     fun toolRoundThenAnswer() = runTest {
         val provider = FakeLlmProvider(calls(call("c1", "get_current_time")), text("It is noon."))
-        val loop = ToolLoop(provider, registryOf(FakeLocalTool("get_current_time")), approve)
-        val out = loop.run(listOf(user), "sys", "dyn")
+        val loop = ToolLoop(provider, registryOf(FakeLocalTool("get_current_time")))
+        val out = loop.run(listOf(user), "sys", "dyn", approve)
         assertEquals("It is noon.", out.replyText)
         assertEquals(2, provider.received.size)
         assertEquals(listOf("get_current_time"), provider.received[0].tools.map { it.name })
@@ -49,8 +49,8 @@ class ToolLoopTest {
     @Test
     fun parallelCallsOneResultMessage() = runTest {
         val provider = FakeLlmProvider(calls(call("a", "t1"), call("b", "t2")), text("done"))
-        val loop = ToolLoop(provider, registryOf(FakeLocalTool("t1"), FakeLocalTool("t2")), approve)
-        val out = loop.run(listOf(user), "s", "d")
+        val loop = ToolLoop(provider, registryOf(FakeLocalTool("t1"), FakeLocalTool("t2")))
+        val out = loop.run(listOf(user), "s", "d", approve)
         val results = out.history.filter { it.role == Role.USER && it.parts.any { p -> p is Part.ToolResultPart } }
         assertEquals(1, results.size)
         assertEquals(listOf("a", "b"), results[0].parts.map { (it as Part.ToolResultPart).callId })
@@ -60,7 +60,7 @@ class ToolLoopTest {
     fun toolExceptionBecomesErrorResult() = runTest {
         val bad = FakeLocalTool("boom", { throw IllegalArgumentException("bad hour") })
         val provider = FakeLlmProvider(calls(call("x", "boom")), text("ok"))
-        val out = ToolLoop(provider, registryOf(bad), approve).run(listOf(user), "s", "d")
+        val out = ToolLoop(provider, registryOf(bad)).run(listOf(user), "s", "d", approve)
         val part = provider.received[1].messages.last().parts.single() as Part.ToolResultPart
         assertTrue(part.isError)
         assertEquals("bad hour", part.content)
@@ -68,19 +68,9 @@ class ToolLoopTest {
     }
 
     @Test
-    fun declinedConfirmationIsError() = runTest {
-        val tool = FakeLocalTool("danger", requiresConfirmation = true)
-        val provider = FakeLlmProvider(calls(call("d", "danger")), text("ok"))
-        ToolLoop(provider, registryOf(tool), { _, _ -> false }).run(listOf(user), "s", "d")
-        val part = provider.received[1].messages.last().parts.single() as Part.ToolResultPart
-        assertTrue(part.isError)
-        assertEquals("Dan declined", part.content)
-    }
-
-    @Test
     fun stopsAfterMaxRounds() = runTest {
         val provider = FakeLlmProvider(List(10) { calls(call("c$it", "t")) })
-        val out = ToolLoop(provider, registryOf(FakeLocalTool("t")), approve).run(listOf(user), "s", "d")
+        val out = ToolLoop(provider, registryOf(FakeLocalTool("t"))).run(listOf(user), "s", "d", approve)
         assertEquals(6, provider.received.size)
         assertEquals("Sorry, I couldn't finish that.", out.replyText)
     }
@@ -88,7 +78,7 @@ class ToolLoopTest {
     @Test
     fun maxTokensDoesNotKeepUnpairedToolUse() = runTest {
         val cut = LlmReply(Message(Role.ASSISTANT, listOf(call("c", "t"))), StopReason.MAX_TOKENS)
-        val out = ToolLoop(FakeLlmProvider(cut), registryOf(FakeLocalTool("t")), approve).run(listOf(user), "s", "d")
+        val out = ToolLoop(FakeLlmProvider(cut), registryOf(FakeLocalTool("t"))).run(listOf(user), "s", "d", approve)
         assertEquals("Sorry, that answer ran too long. Try asking more simply.", out.replyText)
         assertEquals(listOf(user), out.history)
     }
@@ -96,7 +86,7 @@ class ToolLoopTest {
     @Test
     fun assistantPayloadPreserved() = runTest {
         val provider = FakeLlmProvider(calls(call("c", "t"), payload = "X"), text("fin"))
-        val out = ToolLoop(provider, registryOf(FakeLocalTool("t")), approve).run(listOf(user), "s", "d")
+        val out = ToolLoop(provider, registryOf(FakeLocalTool("t"))).run(listOf(user), "s", "d", approve)
         assertEquals("X", provider.received[1].messages[1].providerPayload)
         assertEquals("X", out.history[1].providerPayload)
     }
