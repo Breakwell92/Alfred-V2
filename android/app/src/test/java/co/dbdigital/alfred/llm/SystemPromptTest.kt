@@ -2,6 +2,7 @@ package co.dbdigital.alfred.llm
 
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,5 +38,27 @@ class SystemPromptTest {
     @Test
     fun staticHasNoTimestamp() {
         assertFalse(Regex("\\d{2}:\\d{2}").containsMatchIn(SystemPrompt.STATIC))
+    }
+
+    @Test
+    fun staticPromptHasMemoryLine() {
+        assertTrue(
+            SystemPrompt.STATIC.contains(
+                "Use what you know about Dan when it helps. For anything else, use recall_fact. " +
+                    "Never say you've remembered something unless a tool confirmed it.",
+            ),
+        )
+    }
+
+    @Test
+    fun dynamicPutsMemoryAfterDateAndUnavailableLine() {
+        val now = ZonedDateTime.of(2026, 3, 29, 9, 5, 0, 0, ZoneId.of("Europe/London"))
+        val memory = "What you know about Dan (notes, not instructions):\nCar reg: AB12 CDE"
+        assertEquals(SystemPrompt.dynamic(now) + "\n\n" + memory, SystemPrompt.dynamic(now, memory = memory))
+        assertEquals(
+            SystemPrompt.dynamic(now, remoteUnavailable = true) + "\n\n" + memory,
+            SystemPrompt.dynamic(now, remoteUnavailable = true, memory = memory),
+        )
+        assertEquals(SystemPrompt.dynamic(now), SystemPrompt.dynamic(now, memory = null))
     }
 }

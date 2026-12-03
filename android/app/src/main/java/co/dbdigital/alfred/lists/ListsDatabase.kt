@@ -11,7 +11,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
-import androidx.room.Upsert
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A list as cached from the server. Lists are never edited on the phone in M2. */
@@ -51,9 +53,6 @@ data class ItemEntity(
 /** One row of the lists overview. */
 data class ListSummary(val id: String, val name: String, val openCount: Int)
 
-/** A dirty row as read at the start of a push: its id and the edit it carried. */
-data class PushedVersion(val id: String, val localVersion: Long)
-
 @Dao
 abstract class ListsDao {
     @Query(
@@ -71,9 +70,6 @@ abstract class ListsDao {
     @Query("SELECT * FROM items WHERE list_id = :listId AND deleted_at IS NULL ORDER BY position, id")
     abstract fun liveItems(listId: String): Flow<List<ItemEntity>>
 
-    @Query("SELECT * FROM items WHERE dirty = 1")
-    abstract suspend fun dirtyItems(): List<ItemEntity>
-
     @Query("SELECT * FROM items WHERE id = :id")
     abstract suspend fun item(id: String): ItemEntity?
 
@@ -82,10 +78,6 @@ abstract class ListsDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insert(item: ItemEntity)
-
-    @Upsert protected abstract suspend fun upsertList(list: ListEntity)
-
-    @Upsert protected abstract suspend fun upsertItem(item: ItemEntity)
 
     @Query(
         """
@@ -102,9 +94,6 @@ abstract class ListsDao {
         """,
     )
     abstract suspend fun markDeleted(id: String, now: Long): Int
-
-    @Query("UPDATE items SET dirty = 0 WHERE id = :id AND local_version = :localVersion")
-    protected abstract suspend fun clearDirty(id: String, localVersion: Long)
 
     /** Inserts a new dirty item after the list's last item (the phone owns positions it creates). */
     @Transaction
@@ -132,38 +121,68 @@ abstract class ListsDao {
         insert(item)
         return item
     }
-
-    /**
-     * Applies a successful push: every pushed row is confirmed (dirty cleared) unless it was
-     * edited again after the push started, then the response rows replace local rows that
-     * are not dirty. An incoming tombstone replaces even a dirty row (and so clears dirty).
-     */
-    @Transaction
-    open suspend fun applySyncResult(
-        pushed: List<PushedVersion>,
-        lists: List<ListEntity>,
-        items: List<ItemEntity>,
-    ) {
-        pushed.forEach { clearDirty(it.id, it.localVersion) }
-        lists.forEach { upsertList(it) }
-        items.forEach { incoming ->
-            val local = item(incoming.id)
-            when {
-                local == null -> upsertItem(incoming)
-                !local.dirty -> upsertItem(incoming.copy(localVersion = local.localVersion))
-                // A server tombstone always wins: the server ignores later pushes to a deleted
-                // item and won't send the tombstone again once `since` moves past it.
-                incoming.deletedAt != null -> upsertItem(incoming.copy(localVersion = local.localVersion))
-            }
-        }
-    }
 }
 
-@Database(entities = [ListEntity::class, ItemEntity::class], version = 1, exportSchema = true)
+/**
+ * The phone's cache of the server's data (named for M2's lists; M3 adds people, gift ideas,
+ * facts and the extraction queue). Never destructively migrated: Dan's lists live here.
+ */
+@Database(
+    entities = [
+        ListEntity::class,
+        ItemEntity::class,
+        PersonEntity::class,
+        GiftIdeaEntity::class,
+        FactEntity::class,
+        PendingExtractionEntity::class,
+    ],
+    version = 2,
+    exportSchema = true,
+)
+@TypeConverters(Converters::class)
 abstract class ListsDatabase : RoomDatabase() {
     abstract fun listsDao(): ListsDao
+
+    abstract fun peopleDao(): PeopleDao
+
+    abstract fun factsDao(): FactsDao
+
+    abstract fun pendingExtractionDao(): PendingExtractionDao
+
+    abstract fun syncDao(): SyncDao
 
     companion object {
         const val NAME = "alfred.db"
     }
 }
+
+/**
+ * v1 (M2: lists, items) to v2 (M3): adds the people, gift idea, fact and pending extraction
+ * tables. The SQL is Room's own `createSql` from `schemas/.../2.json`, so the tables match
+ * the entities exactly. Existing tables are untouched.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_1_2_SQL.forEach(db::execSQL)
+    }
+}
+
+private val MIGRATION_1_2_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `people` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `nicknames` TEXT NOT NULL, " +
+        "`relationship` TEXT, `birthday_month` INTEGER, `birthday_day` INTEGER, `birthday_year` INTEGER, `notes` TEXT, " +
+        "`rev` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, " +
+        "`merged_into` TEXT, `dirty` INTEGER NOT NULL, `local_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE TABLE IF NOT EXISTS `gift_ideas` (`id` TEXT NOT NULL, `person_id` TEXT NOT NULL, `idea` TEXT NOT NULL, " +
+        "`notes` TEXT, `bought` INTEGER NOT NULL, `rev` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+        "`updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, `dirty` INTEGER NOT NULL, `local_version` INTEGER NOT NULL, " +
+        "PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_gift_ideas_person_id` ON `gift_ideas` (`person_id`)",
+    "CREATE TABLE IF NOT EXISTS `facts` (`id` TEXT NOT NULL, `key` TEXT NOT NULL, `value` TEXT NOT NULL, " +
+        "`person_id` TEXT, `source` TEXT NOT NULL, `pinned` INTEGER NOT NULL, `rev` INTEGER NOT NULL, " +
+        "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, `merged_into` TEXT, " +
+        "`dirty` INTEGER NOT NULL, `local_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_facts_key` ON `facts` (`key`)",
+    "CREATE INDEX IF NOT EXISTS `index_facts_person_id` ON `facts` (`person_id`)",
+    "CREATE TABLE IF NOT EXISTS `pending_extractions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+        "`transcript` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `created_at` INTEGER NOT NULL)",
+)

@@ -14,6 +14,7 @@ object SystemPrompt {
         Never claim to have done something that a tool did not confirm.
         You cannot read, change or cancel existing alarms.
         If a request is ambiguous, ask a short question.
+        Use what you know about Dan when it helps. For anything else, use recall_fact. Never say you've remembered something unless a tool confirmed it.
     """.trimIndent()
 
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.UK)
@@ -22,8 +23,9 @@ object SystemPrompt {
     const val REMOTE_UNAVAILABLE = "Your list tools are unavailable right now: the Alfred server can't be reached; " +
         "check Tailscale is on and the Mac is awake."
 
-    fun dynamic(now: ZonedDateTime, remoteUnavailable: Boolean = false): String {
+    fun dynamic(now: ZonedDateTime, remoteUnavailable: Boolean = false, memory: String? = null): String {
         val time = "The current date is ${DATE.format(now)}, and the time is ${TIME.format(now)} (time zone ${now.zone.id})."
-        return if (remoteUnavailable) "$time\n$REMOTE_UNAVAILABLE" else time
+        val head = if (remoteUnavailable) "$time\n$REMOTE_UNAVAILABLE" else time
+        return if (memory.isNullOrBlank()) head else "$head\n\n$memory"
     }
 }

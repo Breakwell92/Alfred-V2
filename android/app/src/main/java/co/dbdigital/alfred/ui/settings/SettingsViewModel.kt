@@ -6,6 +6,7 @@ import co.dbdigital.alfred.data.AlfredSettings
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.lists.ListsRepository
+import co.dbdigital.alfred.memory.ExtractionQueue
 import co.dbdigital.alfred.remote.HttpMcpClient
 import co.dbdigital.alfred.remote.McpAuthException
 import co.dbdigital.alfred.remote.normaliseServerUrl
@@ -31,6 +32,7 @@ class SettingsViewModel @Inject constructor(
     private val speech: AndroidSpeechOutput,
     private val http: OkHttpClient,
     private val lists: ListsRepository,
+    private val extraction: ExtractionQueue,
 ) : ViewModel() {
     /** UK voices the TTS engine offers; null until loaded. */
     val voices = MutableStateFlow<List<VoiceOption>?>(null)
@@ -47,7 +49,11 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<AlfredSettings?> =
         repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun setApiKey(key: String?) = viewModelScope.launch { repo.setApiKey(key) }
+    /** Saves the key; transcripts kept while there was none get extracted now. */
+    fun setApiKey(key: String?) = viewModelScope.launch {
+        repo.setApiKey(key)
+        if (!key.isNullOrBlank()) extraction.resume()
+    }
     fun setModel(model: String) = viewModelScope.launch { repo.setModel(model) }
     fun setEffort(effort: Effort) = viewModelScope.launch { repo.setEffort(effort) }
 

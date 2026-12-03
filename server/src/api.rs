@@ -7,13 +7,19 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::facts::{Fact, normalise_key};
+use crate::people::{GiftIdea, Person, parse_birthday};
 use crate::store::{self, Item, List};
+use crate::sync;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SyncResponse {
     pub rev: i64,
     pub lists: Vec<List>,
     pub items: Vec<Item>,
+    pub people: Vec<Person>,
+    pub gift_ideas: Vec<GiftIdea>,
+    pub facts: Vec<Fact>,
 }
 
 /// An item as pushed by the phone. `rev`, `created_at` and `updated_at` are
@@ -42,10 +48,111 @@ pub struct PushedItem {
     pub updated_at: Option<i64>,
 }
 
+/// A person as pushed by the phone; client `rev`/`created_at`/`updated_at` are ignored.
+#[derive(Deserialize, Debug)]
+pub struct PushedPerson {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub nicknames: Vec<String>,
+    #[serde(default)]
+    pub relationship: Option<String>,
+    #[serde(default)]
+    pub birthday_month: Option<i64>,
+    #[serde(default)]
+    pub birthday_day: Option<i64>,
+    #[serde(default)]
+    pub birthday_year: Option<i64>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub rev: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub created_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub updated_at: Option<i64>,
+}
+
+/// A gift idea as pushed by the phone; client `rev`/`created_at`/`updated_at` are ignored.
+#[derive(Deserialize, Debug)]
+pub struct PushedGiftIdea {
+    pub id: String,
+    pub person_id: String,
+    pub idea: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub bought: bool,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub rev: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub created_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub updated_at: Option<i64>,
+}
+
+fn said() -> String {
+    "said".to_string()
+}
+
+/// A fact as pushed by the phone; client `rev`/`created_at`/`updated_at` are ignored.
+#[derive(Deserialize, Debug)]
+pub struct PushedFact {
+    pub id: String,
+    pub key: String,
+    pub value: String,
+    #[serde(default)]
+    pub person_id: Option<String>,
+    /// "said" (default) or "extracted".
+    #[serde(default = "said")]
+    pub source: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub rev: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub created_at: Option<i64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub updated_at: Option<i64>,
+}
+
+/// A missing or `null` collection is empty.
+fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
+}
+
+/// Every collection is optional (missing or null), so M2 clients that push only `items`
+/// keep working.
 #[derive(Deserialize, Debug)]
 pub struct PushRequest {
     pub since: i64,
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub items: Vec<PushedItem>,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub people: Vec<PushedPerson>,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub gift_ideas: Vec<PushedGiftIdea>,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub facts: Vec<PushedFact>,
 }
 
 #[derive(Deserialize)]
@@ -84,8 +191,15 @@ impl IntoResponse for ApiError {
 }
 
 async fn changes(pool: &sqlx::SqlitePool, since: i64) -> Result<Json<SyncResponse>, ApiError> {
-    let (rev, lists, items) = store::changes_since(pool, since).await?;
-    Ok(Json(SyncResponse { rev, lists, items }))
+    let c = sync::changes_since(pool, since).await?;
+    Ok(Json(SyncResponse {
+        rev: c.rev,
+        lists: c.lists,
+        items: c.items,
+        people: c.people,
+        gift_ideas: c.gift_ideas,
+        facts: c.facts,
+    }))
 }
 
 pub async fn get_sync(
@@ -95,10 +209,15 @@ pub async fn get_sync(
     changes(&state.pool, q.since).await
 }
 
-fn validate(p: &PushedItem) -> Result<(), ApiError> {
-    if uuid::Uuid::parse_str(&p.id).is_err() {
-        return Err(ApiError::BadRequest(format!("invalid item id {}", p.id)));
+fn check_id(kind: &str, id: &str) -> Result<(), ApiError> {
+    if uuid::Uuid::parse_str(id).is_err() {
+        return Err(ApiError::BadRequest(format!("invalid {kind} id {id}")));
     }
+    Ok(())
+}
+
+fn validate(p: &PushedItem) -> Result<(), ApiError> {
+    check_id("item", &p.id)?;
     if p.deleted_at.is_none() && p.text.trim().is_empty() {
         return Err(ApiError::BadRequest("item text must not be blank".into()));
     }
@@ -113,6 +232,57 @@ fn validate(p: &PushedItem) -> Result<(), ApiError> {
     Ok(())
 }
 
+fn validate_person(p: &PushedPerson) -> Result<(), ApiError> {
+    check_id("person", &p.id)?;
+    if p.deleted_at.is_some() {
+        return Ok(());
+    }
+    if p.name.trim().is_empty() {
+        return Err(ApiError::BadRequest("person name must not be blank".into()));
+    }
+    let birthday = match (p.birthday_year, p.birthday_month, p.birthday_day) {
+        (None, None, None) => None,
+        (None, Some(m), Some(d)) => Some(format!("{m:02}-{d:02}")),
+        (Some(y), Some(m), Some(d)) => Some(format!("{y:04}-{m:02}-{d:02}")),
+        _ => {
+            return Err(ApiError::BadRequest(
+                "birthday needs both month and day".into(),
+            ));
+        }
+    };
+    if let Some(b) = birthday
+        && parse_birthday(&b).is_err()
+    {
+        return Err(ApiError::BadRequest(format!("invalid birthday {b}")));
+    }
+    Ok(())
+}
+
+fn validate_gift(g: &PushedGiftIdea) -> Result<(), ApiError> {
+    check_id("gift idea", &g.id)?;
+    if g.deleted_at.is_none() && g.idea.trim().is_empty() {
+        return Err(ApiError::BadRequest("gift idea must not be blank".into()));
+    }
+    Ok(())
+}
+
+fn validate_fact(f: &PushedFact) -> Result<(), ApiError> {
+    check_id("fact", &f.id)?;
+    if normalise_key(&f.key).is_empty() {
+        return Err(ApiError::BadRequest(format!("invalid fact key {}", f.key)));
+    }
+    if f.deleted_at.is_none() && f.value.trim().is_empty() {
+        return Err(ApiError::BadRequest("fact value must not be blank".into()));
+    }
+    if f.source != "said" && f.source != "extracted" {
+        return Err(ApiError::BadRequest(format!(
+            "fact source must be said or extracted, not {}",
+            f.source
+        )));
+    }
+    Ok(())
+}
+
 pub async fn post_sync(
     State(state): State<AppState>,
     Json(req): Json<PushRequest>,
@@ -120,7 +290,65 @@ pub async fn post_sync(
     for p in &req.items {
         validate(p)?;
     }
+    for p in &req.people {
+        validate_person(p)?;
+    }
+    for g in &req.gift_ideas {
+        validate_gift(g)?;
+    }
+    for f in &req.facts {
+        validate_fact(f)?;
+    }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // People first, so gift ideas and facts in the same push can refer to them.
+    for p in req.people {
+        let person = Person {
+            id: p.id,
+            name: p.name,
+            nicknames: p.nicknames,
+            relationship: p.relationship,
+            birthday_month: p.birthday_month,
+            birthday_day: p.birthday_day,
+            birthday_year: p.birthday_year,
+            notes: p.notes,
+            rev: 0,
+            created_at: 0,
+            updated_at: 0,
+            deleted_at: p.deleted_at,
+            merged_into: None,
+        };
+        sync::apply_pushed_person(&mut tx, &person).await?;
+    }
+    for g in req.gift_ideas {
+        let gift = GiftIdea {
+            id: g.id,
+            person_id: g.person_id,
+            idea: g.idea,
+            notes: g.notes,
+            bought: g.bought,
+            rev: 0,
+            created_at: 0,
+            updated_at: 0,
+            deleted_at: g.deleted_at,
+        };
+        sync::apply_pushed_gift(&mut tx, &gift).await?;
+    }
+    for f in req.facts {
+        let fact = Fact {
+            id: f.id,
+            key: f.key,
+            value: f.value,
+            person_id: f.person_id,
+            source: f.source,
+            pinned: f.pinned,
+            rev: 0,
+            created_at: 0,
+            updated_at: 0,
+            deleted_at: f.deleted_at,
+            merged_into: None,
+        };
+        sync::apply_pushed_fact(&mut tx, &fact).await?;
+    }
     for p in req.items {
         let item = Item {
             id: p.id,

@@ -78,6 +78,16 @@ Alfred can use the Rust server in `../server` for lists and extra tools. Start i
 
 If the server is unreachable (Mac asleep, Tailscale off), alarms and calendar keep working and Alfred says the list tools are unavailable.
 
+## People and memory (M3)
+
+The app has a bottom bar with Lists, People and Memory.
+
+- People holds family and friends, their birthdays and gift ideas.
+- Memory lists every fact Alfred remembers. You can search, filter to "Extracted only", edit a value, pin a fact or swipe to delete it.
+- Alfred extracts facts automatically from what you say. This needs the network and the Claude API key, and runs a minute or so after the overlay closes. Extracted facts are marked so you can review them.
+- Only pinned facts go into Alfred's prompt at the start of each conversation (kept under 1,200 characters). Pin the ones you want Alfred to always know in the Memory tab; the rest are recalled by tool when needed.
+- The server must be rebuilt and restarted for M3 (`cd server && cargo run --release`; migrations run on start). The M2 binary cannot sync people or facts.
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -101,6 +111,8 @@ abstract fun myTool(tool: MyTool): LocalTool
 ```
 
 Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`, because tools are sent to Claude with strict mode, which rejects them. Validate those bounds in `call` instead.
+
+Claude also limits strict mode to 20 strict tools and 24 optional parameters (properties not in `required`) across all strict tools per request; going over is a 400 on every conversation. So `ClaudeMapping` sends only tools that have parameters as strict (no-argument tools such as `get_current_time` and `list_people` go non-strict), never sends the server's `ping`, and if the limits are still exceeded it drops strict from the tools with the most optional parameters first and logs a warning. `ClaudeStrictLimitsTest` checks the real local tools plus a recorded M3 server `tools/list` (`app/src/test/resources/m3_server_tools_list.json`); refresh that file when server tools change.
 
 ## M1 acceptance checklist
 
@@ -186,3 +198,39 @@ Tool input schemas must not use `minimum`, `maximum`, `minLength` or `maxLength`
 - [ ] Airplane mode: tick/untick, reopen the app → the edit is kept and syncs when back online.
 - [ ] Swipe an item right-to-left to delete it.
 - [ ] Wrong token in Settings → lists screen says "The Alfred server rejected the token. Check it in Settings."
+
+## M3 acceptance checklist
+
+### DEV-117 People (family and friends)
+- [ ] "Add my sister Kate, birthday 14th March" creates a person by voice.
+- [ ] "Gift idea for Kate: a pottery class" saves a gift idea against her.
+- [ ] People and gift ideas show in the app.
+
+### DEV-118 Memory facts
+- [ ] "Remember my car reg is AB12 CDE" then "What's my car reg?" works by voice.
+- [ ] "I've moved to 10 High Street" updates the address fact rather than adding a second one.
+- [ ] "Forget my car reg" removes it.
+
+### DEV-119 Automatic extraction
+- [ ] Saying "I've just got a new car, the reg is XY34 ZZZ" in passing updates `car_reg` without an explicit "remember".
+- [ ] Asking to set an alarm does not create a fact.
+- [ ] Extracted facts are marked as extracted so they can be reviewed.
+
+### DEV-120 Memory at the start of each conversation
+- [ ] "How long to get home?" knows where home is without a tool call. Partly: Alfred should know your home address; journey time comes in M6.
+- [ ] The summary stays under a set size limit (1,200 characters).
+
+### DEV-121 Memory review screen
+- [ ] Every stored fact is visible in the app.
+- [ ] Deleting a fact in the app removes it from the Rust server and Alfred no longer recalls it.
+
+### M3 device checks
+- [ ] Rebuild and restart the server first (M3 adds new tables; the M2 binary won't sync people or facts): stop the old server, `cd server && ~/.cargo/bin/cargo run --release` (migrations run automatically).
+- [ ] After rebuilding the server, have a normal conversation (e.g. ask the time) to confirm Alfred still answers.
+- [ ] Your M2 lists are still there after updating the app.
+- [ ] People tab: add a person, edit their birthday, add a gift idea, tick it bought, swipe it away; adding a duplicate name says "You already have Kate."
+- [ ] Memory tab: search, "Extracted only" filter, edit a value (becomes "Said"), pin a fact, swipe to delete ("Forgotten ...").
+- [ ] Pin a fact in the app, then ask about it in a new conversation without saying it.
+- [ ] Mention a new fact in passing, close the overlay, wait a minute (needs network and the Claude key), and see it under "Extracted only".
+- [ ] Delete a fact in the app; Alfred no longer recalls it.
+- [ ] "My mum" with two people whose relationship is mum: Alfred asks which one.

@@ -12,14 +12,14 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
-/** Runs [ListsRepository.sync] in the background once the network is available. */
+/** Runs [SyncEngine.sync] in the background once the network is available. */
 @HiltWorker
 class SyncWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
-    private val repository: ListsRepository,
+    private val engine: SyncEngine,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = when (repository.sync()) {
+    override suspend fun doWork(): Result = when (engine.sync()) {
         SyncResult.Ok, SyncResult.NotConfigured -> Result.success()
         // Auth failures need the user to fix the token; retrying won't help.
         SyncResult.AuthFailed -> Result.failure()

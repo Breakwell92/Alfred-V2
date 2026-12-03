@@ -38,18 +38,18 @@ pub enum CreateOutcome {
     Exists(List),
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
-async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
+pub(crate) async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
     let rev: i64 =
         sqlx::query_scalar("UPDATE meta SET value = value + 1 WHERE key = 'rev' RETURNING value")
             .fetch_one(&mut **tx)
@@ -58,7 +58,7 @@ async fn next_rev(tx: &mut Transaction<'_, Sqlite>) -> Result<i64> {
     Ok(rev)
 }
 
-fn list_from(r: &SqliteRow) -> List {
+pub(crate) fn list_from(r: &SqliteRow) -> List {
     List {
         id: r.get("id"),
         name: r.get("name"),
@@ -69,7 +69,7 @@ fn list_from(r: &SqliteRow) -> List {
     }
 }
 
-fn item_from(r: &SqliteRow) -> Item {
+pub(crate) fn item_from(r: &SqliteRow) -> Item {
     Item {
         id: r.get("id"),
         list_id: r.get("list_id"),
@@ -310,6 +310,8 @@ pub enum Applied {
     IgnoredTombstoned,
     /// Content matches the server row exactly; no new rev.
     Unchanged,
+    /// An edit would give the row a name or key another live row already has.
+    IgnoredClash,
 }
 
 /// Applies one phone-pushed item inside the caller's transaction. The client's

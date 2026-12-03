@@ -43,15 +43,78 @@ data class SyncItem(
     @SerialName("deleted_at") val deletedAt: Long? = null,
 )
 
+/**
+ * A person on the wire. [mergedInto] is set only on a merge tombstone (the surviving id);
+ * the server ignores it on push.
+ */
+@Serializable
+data class SyncPerson(
+    val id: String,
+    val name: String,
+    val nicknames: List<String> = emptyList(),
+    val relationship: String? = null,
+    @SerialName("birthday_month") val birthdayMonth: Int? = null,
+    @SerialName("birthday_day") val birthdayDay: Int? = null,
+    @SerialName("birthday_year") val birthdayYear: Int? = null,
+    val notes: String? = null,
+    val rev: Long = 0,
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+    @SerialName("merged_into") val mergedInto: String? = null,
+)
+
+/** A gift idea on the wire. */
+@Serializable
+data class SyncGiftIdea(
+    val id: String,
+    @SerialName("person_id") val personId: String,
+    val idea: String,
+    val notes: String? = null,
+    val bought: Boolean = false,
+    val rev: Long = 0,
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+)
+
+/** A fact on the wire. [key] is the server's normalised form; [source] is `said` or `extracted`. */
+@Serializable
+data class SyncFact(
+    val id: String,
+    val key: String,
+    val value: String,
+    @SerialName("person_id") val personId: String? = null,
+    val source: String = "said",
+    val pinned: Boolean = false,
+    val rev: Long = 0,
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+    @SerialName("merged_into") val mergedInto: String? = null,
+)
+
 @Serializable
 data class SyncResponse(
     val rev: Long,
     val lists: List<SyncList> = emptyList(),
     val items: List<SyncItem> = emptyList(),
+    // Null (absent) means an M2 server that doesn't know these entities: it ignored them in
+    // the push, so the pushed rows must stay dirty. An M3 server always sends all three.
+    val people: List<SyncPerson>? = null,
+    @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea>? = null,
+    val facts: List<SyncFact>? = null,
 )
 
+/** One push: the dirty rows of every entity, and the `rev` the phone has applied. */
 @Serializable
-private data class PushRequest(val since: Long, val items: List<SyncItem>)
+data class PushBatch(
+    val since: Long,
+    val items: List<SyncItem> = emptyList(),
+    val people: List<SyncPerson> = emptyList(),
+    @SerialName("gift_ideas") val giftIdeas: List<SyncGiftIdea> = emptyList(),
+    val facts: List<SyncFact> = emptyList(),
+)
 
 /** The server rejected the bearer token (401). */
 class SyncAuthException : IOException("The Alfred server rejected the token")
@@ -61,13 +124,13 @@ class SyncRejectedException(message: String) : IOException(message)
 
 /** Alfred server's REST sync endpoint. All failures surface as [IOException]. */
 interface SyncApi {
-    /** `POST {baseUrl}/api/sync`: pushes [items] and returns every change after [since]. */
-    suspend fun push(baseUrl: String, token: String, since: Long, items: List<SyncItem>): SyncResponse
+    /** `POST {baseUrl}/api/sync`: pushes [batch]'s rows and returns every change after its `since`. */
+    suspend fun push(baseUrl: String, token: String, batch: PushBatch): SyncResponse
 }
 
 class HttpSyncApi(private val http: OkHttpClient) : SyncApi {
-    override suspend fun push(baseUrl: String, token: String, since: Long, items: List<SyncItem>): SyncResponse {
-        val body = json.encodeToString(PushRequest.serializer(), PushRequest(since, items))
+    override suspend fun push(baseUrl: String, token: String, batch: PushBatch): SyncResponse {
+        val body = json.encodeToString(PushBatch.serializer(), batch)
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/api/sync")
             .header("Authorization", "Bearer $token")

@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import co.dbdigital.alfred.data.FakeKeyCipher
@@ -30,17 +32,35 @@ import java.io.IOException
 
 /** A scripted stand-in for the server: each push is answered by [handler], or fails with [failWith]. */
 class FakeSyncApi : SyncApi {
-    data class Call(val baseUrl: String, val token: String, val since: Long, val items: List<SyncItem>)
+    data class Call(val baseUrl: String, val token: String, val batch: PushBatch) {
+        val since: Long get() = batch.since
+        val items: List<SyncItem> get() = batch.items
+    }
 
     val calls = mutableListOf<Call>()
     var failWith: Exception? = null
+
+    /**
+     * False (default): behaves like an M3 server, which always sends every collection (absent
+     * ones in [handler]'s response are filled with empty lists). True: an M2-shaped response.
+     */
+    var m2Server = false
     var handler: suspend (Call) -> SyncResponse = { SyncResponse(it.since, emptyList(), emptyList()) }
 
-    override suspend fun push(baseUrl: String, token: String, since: Long, items: List<SyncItem>): SyncResponse {
-        val call = Call(baseUrl, token, since, items)
+    override suspend fun push(baseUrl: String, token: String, batch: PushBatch): SyncResponse {
+        val call = Call(baseUrl, token, batch)
         calls += call
         failWith?.let { throw it }
-        return handler(call)
+        val response = handler(call)
+        return if (m2Server) {
+            response.copy(people = null, giftIdeas = null, facts = null)
+        } else {
+            response.copy(
+                people = response.people ?: emptyList(),
+                giftIdeas = response.giftIdeas ?: emptyList(),
+                facts = response.facts ?: emptyList(),
+            )
+        }
     }
 }
 
@@ -72,14 +92,8 @@ class ListsRepositoryTest {
         dataStore = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.newFolder(), "settings.preferences_pb") }
         settings = SettingsRepository(dataStore, FakeKeyCipher())
         syncState = SyncStateStore(dataStore)
-        repo = ListsRepository(
-            dao = db.listsDao(),
-            api = api,
-            settings = settings,
-            syncState = syncState,
-            scheduler = SyncScheduler { enqueued++ },
-            clock = { now },
-        )
+        val engine = SyncEngine(db.syncDao(), api, settings, syncState, SyncScheduler { enqueued++ })
+        repo = ListsRepository(dao = db.listsDao(), engine = engine, clock = { now })
         runBlocking { settings.setServer("https://mac.example.ts.net", "secret-token") }
     }
 
@@ -187,6 +201,16 @@ class ListsRepositoryTest {
         api.handler = { SyncResponse(it.since, emptyList(), emptyList()) }
         repo.sync()
         assertEquals(42L, api.calls.last().since)
+    }
+
+    @Test fun firstM3SyncIgnoresTheM2Since() = runBlocking {
+        // An M2 app may have advanced `since` past people and facts it couldn't parse, so the
+        // first M3 sync pulls everything again.
+        dataStore.edit { it[longPreferencesKey("lists_since")] = 42L }
+
+        assertEquals(0L, syncState.since())
+        repo.sync()
+        assertEquals(0L, api.calls.single().since)
     }
 
     @Test fun notConfiguredSkipsSyncAndDoesNotEnqueue() = runBlocking {

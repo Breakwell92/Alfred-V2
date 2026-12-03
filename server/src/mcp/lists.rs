@@ -44,12 +44,12 @@ pub struct ItemArgs {
     pub item: String,
 }
 
-fn internal(e: anyhow::Error) -> String {
+pub(super) fn internal(e: anyhow::Error) -> String {
     tracing::error!("tool failed: {e:#}");
     "Sorry, something went wrong on the server.".to_string()
 }
 
-fn did_you_mean<T>(hits: &[&T], name: impl Fn(&T) -> &str) -> String {
+pub(super) fn did_you_mean<T>(hits: &[&T], name: impl Fn(&T) -> &str) -> String {
     let names: Vec<&str> = hits.iter().map(|h| name(h)).collect();
     format!("Did you mean: {}?", names.join(", "))
 }

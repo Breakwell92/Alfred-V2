@@ -3,11 +3,17 @@ package co.dbdigital.alfred.assistant
 import android.util.Log
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
+import co.dbdigital.alfred.di.ApplicationScope
+import co.dbdigital.alfred.lists.FactEntity
+import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.llm.LlmError
 import co.dbdigital.alfred.llm.Message
 import co.dbdigital.alfred.llm.Part
 import co.dbdigital.alfred.llm.Role
 import co.dbdigital.alfred.llm.SystemPrompt
+import co.dbdigital.alfred.memory.ExtractionQueue
+import co.dbdigital.alfred.memory.MemoryRepository
+import co.dbdigital.alfred.memory.MemorySummary
 import co.dbdigital.alfred.remote.McpToolSource
 import co.dbdigital.alfred.remote.RemoteStatus
 import co.dbdigital.alfred.speech.SpeechErrorKind
@@ -53,6 +59,10 @@ class ConversationController(
     private val followUpWindowMs: Long = 6000,
     /** The Alfred server's tools; null leaves them out (tests that don't need them). */
     private val remote: McpToolSource? = null,
+    /** Reads the facts and people for the memory summary; null leaves the summary out. */
+    private val memorySnapshot: (suspend () -> Pair<List<FactEntity>, List<PersonEntity>>)? = null,
+    /** Receives the history once, when the conversation is cancelled (fact extraction). */
+    private val onConversationEnded: ((List<Message>) -> Unit)? = null,
 ) {
     private val _ui = MutableStateFlow(OverlayUi(OverlayState.Idle, emptyList()))
     val ui: StateFlow<OverlayUi> = _ui.asStateFlow()
@@ -63,11 +73,30 @@ class ConversationController(
     private var history: List<Message> = emptyList()
     private var job: Job? = null
     private var followUp = false
+    private var ended = false
 
     /** Completes once the server's tools have arrived, or [REMOTE_TOOLS_DEADLINE_MS] after [start]. */
     private var remoteTools: Deferred<Unit>? = null
 
+    /** The memory summary, built once at [start] (null when empty, failed, or not ready within [REMOTE_TOOLS_DEADLINE_MS]). */
+    private var memory: Deferred<String?>? = null
+
     fun start() {
+        memorySnapshot?.let { snapshot ->
+            memory = scope.async {
+                try {
+                    withTimeoutOrNull(REMOTE_TOOLS_DEADLINE_MS) {
+                        val (facts, people) = snapshot()
+                        MemorySummary.build(facts, people)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Memory summary failed", e)
+                    null
+                }
+            }
+        }
         remote?.let { r ->
             r.prefetch()
             remoteTools = scope.async { r.awaitTools(REMOTE_TOOLS_DEADLINE_MS) }
@@ -91,7 +120,12 @@ class ConversationController(
     fun cancel() {
         job?.cancel()
         job = null
+        if (!ended) {
+            ended = true
+            onConversationEnded?.invoke(history)
+        }
         remoteTools?.cancel()
+        memory?.cancel()
         input.stop()
         output.stop()
     }
@@ -184,7 +218,12 @@ class ConversationController(
             // Usually already done: the prefetch started when the overlay opened. Follow-ups reuse it.
             remoteTools?.await()
             val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
-            loop.run(history, SystemPrompt.STATIC, SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable))
+            val summary = memory?.await()
+            loop.run(
+                history,
+                SystemPrompt.STATIC,
+                SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable, summary),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {
@@ -242,9 +281,27 @@ class ConversationController(
         private val loop: ToolLoop,
         private val clock: Clock,
         private val remote: McpToolSource,
+        private val memory: MemoryRepository,
+        private val extraction: ExtractionQueue,
+        @ApplicationScope private val appScope: CoroutineScope,
     ) {
-        fun create(scope: CoroutineScope): ConversationController =
-            ConversationController(input.get(), output, loop, clock, scope, remote = remote)
+        fun create(scope: CoroutineScope): ConversationController = ConversationController(
+            input.get(), output, loop, clock, scope,
+            remote = remote,
+            memorySnapshot = memory::snapshot,
+            // The conversation's scope is cancelled as it ends, so the transcript is saved in the app's scope.
+            onConversationEnded = { history -> appScope.launch { saveForExtraction(history) } },
+        )
+
+        private suspend fun saveForExtraction(history: List<Message>) {
+            try {
+                extraction.enqueue(history)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't queue the conversation for extraction", e)
+            }
+        }
     }
 
     companion object {

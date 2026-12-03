@@ -156,7 +156,7 @@ impl Client {
 }
 
 #[tokio::test]
-async fn tools_list_has_all_seven_and_no_forbidden_keywords() {
+async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
     let mut c = Client::connect().await;
     let reply = c.rpc("tools/list", json!({})).await;
     let tools = reply["result"]["tools"].as_array().unwrap();
@@ -165,13 +165,24 @@ async fn tools_list_has_all_seven_and_no_forbidden_keywords() {
     assert_eq!(
         names,
         [
+            "add_gift_idea",
             "add_item",
+            "add_person",
             "complete_item",
             "create_list",
+            "find_person",
+            "forget_fact",
+            "list_facts",
+            "list_gift_ideas",
             "list_items",
             "list_lists",
+            "list_people",
+            "mark_gift_bought",
             "ping",
-            "remove_item"
+            "recall_fact",
+            "remember_fact",
+            "remove_item",
+            "update_person"
         ]
     );
     for tool in tools {
