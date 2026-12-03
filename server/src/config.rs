@@ -11,6 +11,39 @@ pub struct Config {
     pub token: String,
     pub database: PathBuf,
     pub tz: chrono_tz::Tz,
+    /// Google OAuth Desktop-app client for Gmail; `None` when not configured.
+    pub google: Option<GoogleClient>,
+}
+
+#[derive(Clone)]
+pub struct GoogleClient {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+// Hand-written so the client secret can never reach logs through `{:?}`.
+impl std::fmt::Debug for GoogleClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleClient")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .finish()
+    }
+}
+
+impl GoogleClient {
+    /// Both values must be present and non-blank, otherwise Gmail stays off.
+    pub fn from_parts(
+        client_id: Option<&str>,
+        client_secret: Option<&str>,
+    ) -> Option<GoogleClient> {
+        let client_id = client_id.map(str::trim).filter(|s| !s.is_empty())?;
+        let client_secret = client_secret.map(str::trim).filter(|s| !s.is_empty())?;
+        Some(GoogleClient {
+            client_id: client_id.to_string(),
+            client_secret: client_secret.to_string(),
+        })
+    }
 }
 
 // Hand-written so the token can never reach logs through `{:?}`.
@@ -21,18 +54,24 @@ impl std::fmt::Debug for Config {
             .field("token", &"<redacted>")
             .field("database", &self.database)
             .field("tz", &self.tz)
+            .field("google", &self.google)
             .finish()
     }
 }
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Config> {
-        Config::from_parts(
+        let mut config = Config::from_parts(
             std::env::var("ALFRED_BIND").ok().as_deref(),
             std::env::var("ALFRED_TOKEN").ok().as_deref(),
             std::env::var("ALFRED_DATABASE").ok().as_deref(),
             std::env::var("ALFRED_TZ").ok().as_deref(),
-        )
+        )?;
+        config.google = GoogleClient::from_parts(
+            std::env::var("GOOGLE_CLIENT_ID").ok().as_deref(),
+            std::env::var("GOOGLE_CLIENT_SECRET").ok().as_deref(),
+        );
+        Ok(config)
     }
 
     pub fn from_parts(
@@ -68,6 +107,7 @@ impl Config {
             token: token.to_string(),
             database: PathBuf::from(database.unwrap_or("data/alfred.db")),
             tz,
+            google: None,
         })
     }
 }

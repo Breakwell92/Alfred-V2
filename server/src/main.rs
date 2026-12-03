@@ -13,6 +13,9 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let config = Config::from_env()?;
     let pool = open_db(&config.database).await?;
+    if std::env::args().nth(1).as_deref() == Some("google-login") {
+        return alfred_server::google::login(&config, &pool).await;
+    }
     let state = AppState {
         pool,
         token: Arc::from(config.token.as_str()),
