@@ -22,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * [SpeechOutput] over one app-wide [TextToSpeech], created lazily on first use. If the engine
- * fails to initialise, [speak] returns straight away so a conversation never hangs on it.
+ * fails to initialise, [speak] returns false straight away so a conversation never hangs on it.
  */
 @Singleton
 class AndroidSpeechOutput @Inject constructor(
@@ -34,12 +34,12 @@ class AndroidSpeechOutput @Inject constructor(
     private var tts: TextToSpeech? = null
     /** Voice currently set on the engine; null means the default UK voice. Main thread only. */
     private var appliedVoice: String? = null
-    private val pending = ConcurrentHashMap<String, CancellableContinuation<Unit>>()
+    private val pending = ConcurrentHashMap<String, CancellableContinuation<Boolean>>()
 
-    override suspend fun speak(text: String) = speakWith(text, settings.current().voiceName)
+    override suspend fun speak(text: String): Boolean = speakWith(text, settings.current().voiceName)
 
     /** Plays a short sample in [voiceName] (null = engine default) for the Settings picker. */
-    suspend fun preview(voiceName: String?) = speakWith(PREVIEW_TEXT, voiceName)
+    suspend fun preview(voiceName: String?): Boolean = speakWith(PREVIEW_TEXT, voiceName)
 
     /** The engine's installed and downloadable UK English voices. Empty if TTS is unavailable. */
     suspend fun voices(): List<VoiceOption> = withContext(Dispatchers.Main.immediate) {
@@ -57,11 +57,11 @@ class AndroidSpeechOutput @Inject constructor(
         voiceOptions(raw)
     }
 
-    private suspend fun speakWith(text: String, voiceName: String?) = withContext(Dispatchers.Main.immediate) {
+    private suspend fun speakWith(text: String, voiceName: String?): Boolean = withContext(Dispatchers.Main.immediate) {
         val engine = withTimeoutOrNull(INIT_TIMEOUT_MS) { engine().await() }
         if (engine == null) {
             Log.w(TAG, "Text-to-speech unavailable; not speaking")
-            return@withContext
+            return@withContext false
         }
         applyVoice(engine, voiceName)
         val id = UUID.randomUUID().toString()
@@ -73,14 +73,14 @@ class AndroidSpeechOutput @Inject constructor(
             }
             if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
                 Log.w(TAG, "speak() was rejected")
-                finish(id)
+                finish(id, completed = false)
             }
         }
     }
 
     override fun stop() {
         tts?.stop()
-        pending.keys.forEach(::finish)
+        pending.keys.forEach { finish(it, completed = false) }
     }
 
     private fun engine(): CompletableDeferred<TextToSpeech?> {
@@ -108,12 +108,12 @@ class AndroidSpeechOutput @Inject constructor(
         if (ukAvailable) engine.language = Locale.UK else Log.i(TAG, "en-GB voice not available; using default")
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
-            override fun onDone(utteranceId: String?) = finish(utteranceId)
-            override fun onStop(utteranceId: String?, interrupted: Boolean) = finish(utteranceId)
+            override fun onDone(utteranceId: String?) = finish(utteranceId, completed = true)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finish(utteranceId, completed = false)
 
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = finish(utteranceId)
-            override fun onError(utteranceId: String?, errorCode: Int) = finish(utteranceId)
+            override fun onError(utteranceId: String?) = finish(utteranceId, completed = false)
+            override fun onError(utteranceId: String?, errorCode: Int) = finish(utteranceId, completed = false)
         })
     }
 
@@ -132,9 +132,10 @@ class AndroidSpeechOutput @Inject constructor(
         }
     }
 
-    private fun finish(utteranceId: String?) {
+    /** Only onDone counts as [completed]; a stop, error or rejection means the utterance wasn't fully heard. */
+    private fun finish(utteranceId: String?, completed: Boolean) {
         val cont = utteranceId?.let { pending.remove(it) } ?: return
-        if (cont.isActive) cont.resume(Unit)
+        if (cont.isActive) cont.resume(completed)
     }
 
     private companion object {

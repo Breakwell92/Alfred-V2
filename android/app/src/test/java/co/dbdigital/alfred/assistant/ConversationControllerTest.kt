@@ -74,27 +74,35 @@ private class FakeSpeechInput(vararg scripts: List<SpeechEvent>) : SpeechInput {
     }
 }
 
-/** Records what was spoken. With [suspendSpeech], speak() waits until [release] or [stop]. */
-private class FakeSpeechOutput(private val suspendSpeech: Boolean = false) : SpeechOutput {
+/**
+ * Records what was spoken. With [suspendSpeech], speak() waits until [release] (completed) or [stop] (not completed).
+ * Texts in [notHeard] report that the utterance didn't complete (TTS unavailable, rejected, errored or stopped).
+ */
+private class FakeSpeechOutput(
+    private val suspendSpeech: Boolean = false,
+    private val notHeard: Set<String> = emptySet(),
+) : SpeechOutput {
     val spoken = mutableListOf<String>()
     var stopCalls = 0
-    private var gate = CompletableDeferred<Unit>()
+    private var gate = CompletableDeferred<Boolean>()
 
-    override suspend fun speak(text: String) {
+    override suspend fun speak(text: String): Boolean {
         spoken += text
-        if (suspendSpeech) {
-            gate.await()
-            gate = CompletableDeferred()
+        val completed = if (suspendSpeech) {
+            gate.await().also { gate = CompletableDeferred() }
+        } else {
+            true
         }
+        return completed && text !in notHeard
     }
 
     fun release() {
-        gate.complete(Unit)
+        gate.complete(true)
     }
 
     override fun stop() {
         stopCalls++
-        gate.complete(Unit)
+        gate.complete(false)
     }
 }
 
@@ -367,7 +375,7 @@ class ConversationControllerTest {
     fun speakThrowsStillCloses() = runTest {
         val input = FakeSpeechInput(listOf(SpeechEvent.Final("hi")))
         val output = object : SpeechOutput {
-            override suspend fun speak(text: String) = throw IllegalStateException("tts broke")
+            override suspend fun speak(text: String): Boolean = throw IllegalStateException("tts broke")
             override fun stop() = Unit
         }
         val c = controller(input, output, FakeLlmProvider(text("Hello.")))
@@ -534,13 +542,16 @@ class ConversationControllerTest {
 
     // --- Spoken confirmation ---
 
-    private class SendSource(private val draft: Draft) : ToolSource {
+    private class SendSource(private val draft: Draft, private val sending: CompletableDeferred<Unit>? = null) : ToolSource {
         override val id = "send"
         val calls = mutableListOf<Pair<String, JsonObject>>()
+        var finished = 0
         override suspend fun listTools() =
             listOf(ToolDefinition("send_x", "send", buildJsonObject { }, requiresConfirmation = true))
         override suspend fun callTool(name: String, args: JsonObject): ToolResult {
             calls += name to args
+            sending?.await()
+            finished++
             return ToolResult(listOf("Sent"))
         }
         override suspend fun prepare(name: String, args: JsonObject) =
@@ -723,5 +734,91 @@ class ConversationControllerTest {
         runCurrent()
         assertTrue(source.calls.isEmpty())
         assertEquals("Not sent: Dan interrupted.", provider.toolResult().content)
+    }
+
+    // --- The read-back must be heard before Alfred listens for an answer ---
+
+    private class ThrowingOnReadBack(private val readBack: String) : SpeechOutput {
+        val spoken = mutableListOf<String>()
+        override suspend fun speak(text: String): Boolean {
+            spoken += text
+            if (text == readBack) throw IllegalStateException("tts broke")
+            return true
+        }
+        override fun stop() = Unit
+    }
+
+    @Test
+    fun unheardReadBackDoesNotListenOrSend() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("yes"))
+        val output = FakeSpeechOutput(notHeard = setOf(draft.readBack))
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        // The opening listen and the follow-up after Claude's reply; never one for the unheard read-back.
+        assertEquals(2, input.listenCalls)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+        assertTrue(provider.toolResult().isError)
+        assertNull(c.ui.value.draft)
+    }
+
+    @Test
+    fun readBackSpeechFailureDoesNotListenOrSend() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("yes"))
+        val output = ThrowingOnReadBack(draft.readBack)
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        // The opening listen and the follow-up after Claude's reply; never one for the unheard read-back.
+        assertEquals(2, input.listenCalls)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+    }
+
+    @Test
+    fun unheardReAskDoesNotListenAgain() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("hmm"), said("yes"))
+        val output = FakeSpeechOutput(notHeard = setOf("Sorry, should I send it?"))
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        // Opening listen, the "hmm", then the follow-up after Claude's reply; none after the unheard re-ask.
+        assertEquals(3, input.listenCalls)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+    }
+
+    @Test
+    fun tapAfterYesDoesNotCancelTheSend() = runTest {
+        val sending = CompletableDeferred<Unit>()
+        val input = FakeSpeechInput(said("text Kate hi"), said("yes"))
+        val output = FakeSpeechOutput()
+        val source = SendSource(draft, sending)
+        val provider = FakeLlmProvider(sendCall(), text("Sent."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(1, source.calls.size)
+        assertEquals(OverlayState.Thinking, c.ui.value.state)
+        c.onCardTapped()
+        runCurrent()
+        sending.complete(Unit)
+        runCurrent()
+        assertEquals(1, source.finished)
+        assertEquals("Sent", provider.toolResult().content)
+        assertEquals(listOf(draft.readBack, "Sent."), output.spoken)
+        // Opening listen, the "yes", then the follow-up: the tap didn't relaunch the conversation.
+        assertEquals(3, input.listenCalls)
     }
 }

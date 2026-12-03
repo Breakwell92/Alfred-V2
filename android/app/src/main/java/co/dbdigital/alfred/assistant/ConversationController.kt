@@ -283,13 +283,17 @@ class ConversationController(
             }
         } finally {
             interruption = null
-            _ui.update { it.copy(draft = null) }
+            // Not Listening any more: a tap during the send or Claude's next round must not relaunch and cancel it.
+            _ui.update { it.copy(draft = null, state = OverlayState.Thinking) }
         }
     }
 
-    /** Only a heard, clear yes is [ConfirmOutcome.Yes]; silence, failures and unclear answers get one re-ask. */
+    /**
+     * Only a heard, clear yes is [ConfirmOutcome.Yes]; silence, failures and unclear answers get one re-ask.
+     * A read-back or re-ask that didn't play to the end wasn't heard, so Alfred doesn't listen for an answer to it.
+     */
     private suspend fun askToSend(draft: Draft): ConfirmOutcome {
-        say(draft.readBack)
+        if (!say(draft.readBack)) return ConfirmOutcome.Unclear
         repeat(2) { attempt ->
             val heard = listen(followUp = true, windowMs = CONFIRM_WINDOW_MS)
             if (heard is Heard.Text) {
@@ -300,16 +304,17 @@ class ConversationController(
                     Answer.UNCLEAR -> Unit
                 }
             }
-            if (attempt == 0) say(ASK_AGAIN)
+            if (attempt == 0 && !say(ASK_AGAIN)) return ConfirmOutcome.Unclear
         }
         say(NOT_SENT)
         return ConfirmOutcome.Unclear
     }
 
-    private suspend fun say(text: String) {
+    /** Returns true only when [text] was spoken to the end. */
+    private suspend fun say(text: String): Boolean {
         appendTranscript(Role.ASSISTANT, text)
         setState(OverlayState.Speaking(text))
-        speak(text)
+        return speak(text)
     }
 
     /** Shows and speaks [message], leaves it on screen briefly, then closes. */
@@ -320,15 +325,14 @@ class ConversationController(
         finish()
     }
 
-    /** A text-to-speech failure must not strand the conversation, so it is logged and skipped. */
-    private suspend fun speak(text: String) {
-        try {
-            output.speak(text)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Speech output failed", e)
-        }
+    /** A text-to-speech failure must not strand the conversation, so it is logged and counts as not spoken. */
+    private suspend fun speak(text: String): Boolean = try {
+        output.speak(text)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "Speech output failed", e)
+        false
     }
 
     private fun finish() {
