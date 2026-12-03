@@ -83,6 +83,26 @@ class ClaudeMappingTest {
         assertFalse(json.has("temperature"))
     }
 
+    /**
+     * Strict mode makes Claude write properties in schema order. The server lists them alphabetically, so a required
+     * `name` after an optional `birthday` meant the birthday could never be filled in once the name was written.
+     */
+    @Test fun buildParamsPutsRequiredPropertiesFirst() {
+        val personSchema = Json.parseToJsonElement(
+            """{"type":"object","properties":{
+                "birthday":{"type":["string","null"]},"name":{"type":"string"},
+                "notes":{"type":["string","null"]},"when":{"type":"string"}},
+               "required":["when","name"]}""",
+        ).jsonObject
+        val conv = Conversation("static", "", listOf(Message(Role.USER, listOf(Part.Text("hi")))),
+            listOf(LlmTool("add_person", "Adds a person", personSchema)))
+
+        val props = body(ClaudeMapping.buildParams(conv, "claude-opus-5-5", Effort.MEDIUM))["tools"][0]["input_schema"]["properties"]
+
+        assertEquals(listOf("when", "name", "birthday", "notes"), props.fieldNames().asSequence().toList())
+        assertEquals("string", props["birthday"]["type"][0].asText())
+    }
+
     @Test fun buildParamsReplaysPayloadVerbatim() {
         val sdk = sdkMessage(
             "tool_use",

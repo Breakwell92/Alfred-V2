@@ -71,6 +71,9 @@ class ConversationController(
     val closeRequests: Flow<Unit> = closes.receiveAsFlow()
 
     private var history: List<Message> = emptyList()
+
+    /** The time, server status and memory part of the system prompt, fixed at the conversation's first answer. */
+    private var dynamicSystem: String? = null
     private var job: Job? = null
     private var followUp = false
     private var ended = false
@@ -217,13 +220,12 @@ class ConversationController(
         val outcome = try {
             // Usually already done: the prefetch started when the overlay opened. Follow-ups reuse it.
             remoteTools?.await()
-            val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
-            val summary = memory?.await()
-            loop.run(
-                history,
-                SystemPrompt.STATIC,
-                SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable, summary),
-            )
+            // Built once per conversation: Claude rejects earlier turns' thinking blocks if the system prompt changes.
+            val dynamic = dynamicSystem ?: run {
+                val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
+                SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable, memory?.await())
+            }.also { dynamicSystem = it }
+            loop.run(history, SystemPrompt.STATIC, dynamic)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {

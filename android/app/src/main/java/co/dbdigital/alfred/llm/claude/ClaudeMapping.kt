@@ -157,7 +157,7 @@ object ClaudeMapping {
     }
 
     private fun toTool(tool: LlmTool, strict: Boolean): Tool {
-        val schema = mapper.readValue(tool.inputSchema.toString(), Tool.InputSchema::class.java)
+        val schema = mapper.readValue(requiredFirst(tool.inputSchema).toString(), Tool.InputSchema::class.java)
             .toBuilder()
             .putAdditionalProperty("additionalProperties", JsonValue.from(false))
             .build()
@@ -167,6 +167,21 @@ object ClaudeMapping {
             .inputSchema(schema)
             .apply { if (strict) strict(true) }
             .build()
+    }
+
+    /**
+     * Strict mode makes Claude write properties in the order the schema lists them, and the server lists them
+     * alphabetically. A required `name` after an optional `birthday` meant Claude, writing the name first, could
+     * never add the birthday. Required properties go first (in `required` order), then the rest as they were.
+     */
+    internal fun requiredFirst(schema: JsonObject): JsonObject {
+        val props = schema["properties"] as? JsonObject ?: return schema
+        val required = (schema["required"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.filter { it in props } ?: return schema
+        val ordered = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+        required.forEach { ordered[it] = props.getValue(it) }
+        props.forEach { (k, v) -> if (k !in ordered) ordered[k] = v }
+        return JsonObject(LinkedHashMap(schema).apply { put("properties", JsonObject(ordered)) })
     }
 
     private fun toJsonObject(value: JsonValue): JsonObject =
