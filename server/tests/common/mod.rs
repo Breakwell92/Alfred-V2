@@ -82,12 +82,28 @@ impl Client {
         Self::connect_with_clock(Some(Arc::new(move || now_ms))).await
     }
 
+    /// A client whose server is pinned to `now_ms` and talks to `gmail` instead of Google.
+    pub async fn connect_with_gmail(
+        now_ms: i64,
+        gmail: Option<Arc<dyn alfred_server::gmail::GmailApi>>,
+    ) -> Self {
+        Self::connect_with(Some(Arc::new(move || now_ms)), gmail).await
+    }
+
     async fn connect_with_clock(clock: Option<alfred_server::Clock>) -> Self {
+        Self::connect_with(clock, None).await
+    }
+
+    async fn connect_with(
+        clock: Option<alfred_server::Clock>,
+        gmail: Option<Arc<dyn alfred_server::gmail::GmailApi>>,
+    ) -> Self {
         let pool = open_memory_db().await.unwrap();
         let state = AppState {
             pool: pool.clone(),
             token: Arc::from(TOKEN),
             tz: chrono_tz::Europe::London,
+            gmail,
         };
         let router = match clock {
             Some(clock) => app_with_clock(state, clock),

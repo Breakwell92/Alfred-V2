@@ -2,6 +2,7 @@
 //! Every reply is a short spoken sentence; failures are tool results with `isError`.
 
 mod facts;
+mod gmail;
 mod lists;
 mod people;
 mod reminders;
@@ -18,6 +19,7 @@ use rmcp::{ServerHandler, tool_handler};
 use sqlx::SqlitePool;
 
 use crate::Clock;
+use crate::gmail::GmailApi;
 
 /// Tool result: `Ok` is the spoken reply, `Err` becomes an `isError` tool result.
 pub(crate) type Reply = Result<String, String>;
@@ -27,20 +29,23 @@ pub struct Alfred {
     pool: SqlitePool,
     tz: Tz,
     now: Clock,
+    gmail: Option<Arc<dyn GmailApi>>,
     tool_router: ToolRouter<Self>,
 }
 
 impl Alfred {
-    pub fn new(pool: SqlitePool, tz: Tz, now: Clock) -> Self {
+    pub fn new(pool: SqlitePool, tz: Tz, now: Clock, gmail: Option<Arc<dyn GmailApi>>) -> Self {
         Self {
             pool,
             tz,
             now,
+            gmail,
             tool_router: Self::system_router()
                 + Self::lists_router()
                 + Self::people_router()
                 + Self::facts_router()
-                + Self::reminders_router(),
+                + Self::reminders_router()
+                + Self::gmail_router(),
         }
     }
 }
@@ -58,9 +63,10 @@ pub fn service(
     pool: SqlitePool,
     tz: Tz,
     now: Clock,
+    gmail: Option<Arc<dyn GmailApi>>,
 ) -> StreamableHttpService<Alfred, LocalSessionManager> {
     StreamableHttpService::new(
-        move || Ok(Alfred::new(pool.clone(), tz, now.clone())),
+        move || Ok(Alfred::new(pool.clone(), tz, now.clone(), gmail.clone())),
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default().disable_allowed_hosts(),
     )

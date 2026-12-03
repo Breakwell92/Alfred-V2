@@ -18,6 +18,7 @@ async fn setup() -> (SqlitePool, AppState) {
         pool: pool.clone(),
         token: Arc::from(TOKEN),
         tz: chrono_tz::Europe::London,
+        gmail: None,
     };
     (pool, state)
 }

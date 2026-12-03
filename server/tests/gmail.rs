@@ -49,6 +49,15 @@ fn plain_part_preferred() {
 }
 
 #[test]
+fn blank_plain_part_falls_back_to_html() {
+    let payload = json!({
+        "mimeType": "multipart/alternative",
+        "parts": [text_part("text/plain", " \r\n \n"), text_part("text/html", "<p>real words</p>")],
+    });
+    assert_eq!(plain_body(&payload), "real words");
+}
+
+#[test]
 fn padded_base64_is_accepted() {
     let payload = json!({"mimeType": "text/plain", "body": {"data": URL_SAFE.encode("ab")}});
     assert_eq!(plain_body(&payload), "ab");
@@ -115,7 +124,7 @@ fn trim_never_splits_a_char() {
 fn original() -> Email {
     Email {
         id: "m1".into(),
-        thread_id: "t1".into(),
+        thread_id: Some("t1".into()),
         message_id_header: "<orig@mail.example>".into(),
         references: "<older@mail.example>".into(),
         from: "Sam Lee".into(),
@@ -339,6 +348,14 @@ async fn message(
                             "body": {"data": b64("full body")}},
             })),
         ),
+        "m3" => (
+            StatusCode::OK,
+            Json(json!({
+                "id": "m3", "threadId": "", "internalDate": "1790000000000",
+                "payload": {"mimeType": "text/plain", "headers": headers("sam@example.com"),
+                            "body": {"data": b64("x")}},
+            })),
+        ),
         "m1" => (
             StatusCode::OK,
             Json(
@@ -418,7 +435,7 @@ async fn list_fetches_metadata_for_each_message() {
 async fn get_parses_full_message() {
     let g = start(Stub::default()).await;
     let e = g.get("m1").await.unwrap();
-    assert_eq!(e.thread_id, "t1");
+    assert_eq!(e.thread_id.as_deref(), Some("t1"));
     assert_eq!(e.message_id_header, "<orig@mail.example>");
     assert_eq!(e.references, "<older@mail.example>");
     assert_eq!(e.from, "Lee, Sam");
@@ -427,6 +444,12 @@ async fn get_parses_full_message() {
     assert_eq!(e.subject, "Lunch?");
     assert_eq!(e.date_ms, 1_790_000_000_000);
     assert_eq!(e.body, "full body");
+}
+
+#[tokio::test]
+async fn empty_thread_id_is_none() {
+    let g = start(Stub::default()).await;
+    assert_eq!(g.get("m3").await.unwrap().thread_id, None);
 }
 
 #[tokio::test]

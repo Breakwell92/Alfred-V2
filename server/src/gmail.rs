@@ -29,7 +29,8 @@ pub struct EmailSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Email {
     pub id: String,
-    pub thread_id: String,
+    /// `None` when Gmail gives no thread (or an empty one).
+    pub thread_id: Option<String>,
     /// The RFC 822 `Message-ID` header (angle brackets included).
     pub message_id_header: String,
     /// The `References` header, empty when absent.
@@ -162,7 +163,7 @@ fn internal_date_ms(msg: &Value) -> i64 {
 }
 
 /// Splits `Name <addr>` / `"Name" <addr>` / `addr` into `(name, address)`.
-fn split_address(raw: &str) -> (String, String) {
+pub fn split_address(raw: &str) -> (String, String) {
     let raw = raw.trim();
     if let (Some(open), Some(close)) = (raw.rfind('<'), raw.rfind('>'))
         && open < close
@@ -226,7 +227,11 @@ impl GmailApi for HttpGmail {
         let (name, address) = split_address(&header_value(payload, "From"));
         Ok(Email {
             id: id.to_string(),
-            thread_id: msg["threadId"].as_str().unwrap_or_default().to_string(),
+            thread_id: msg["threadId"]
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string),
             message_id_header: header_value(payload, "Message-ID"),
             references: header_value(payload, "References"),
             from: display_name(name, &address),
@@ -267,14 +272,15 @@ fn decode_part(part: &Value) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// First part (depth first) with this MIME type that has data and is not an attachment.
+/// First part (depth first) with this MIME type that has non-blank text and is not an
+/// attachment. A blank part counts as absent, so a blank `text/plain` falls back to HTML.
 fn find_part(part: &Value, mime: &str) -> Option<String> {
     let is_attachment = part["filename"].as_str().is_some_and(|f| !f.is_empty());
     if !is_attachment
         && part["mimeType"]
             .as_str()
             .is_some_and(|m| m.eq_ignore_ascii_case(mime))
-        && let Some(text) = decode_part(part)
+        && let Some(text) = decode_part(part).filter(|t| !t.trim().is_empty())
     {
         return Some(text);
     }
@@ -340,7 +346,8 @@ pub fn strip_html(html: &str) -> String {
     collapse_whitespace(&decode_entities(&out))
 }
 
-fn decode_entities(s: &str) -> String {
+/// Decodes the common named entities and numeric references (Gmail snippets carry them).
+pub fn decode_entities(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(amp) = rest.find('&') {
@@ -471,14 +478,45 @@ fn assemble(headers: &[(&str, String)], body: &str) -> String {
     out
 }
 
-/// A reply to `original`: to its sender, `Re:` subject, threaded by `In-Reply-To`/`References`.
-pub fn build_reply(original: &Email, from: &str, body: &str) -> String {
+/// The first address in an address-list header (`To`), as `(name, address)`. Commas inside
+/// quotes or angle brackets do not split. `None` when the header has no address.
+pub fn first_address(header: &str) -> Option<(String, String)> {
+    let (mut quoted, mut angled) = (false, false);
+    let mut end = header.len();
+    for (i, ch) in header.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            '<' if !quoted => angled = true,
+            '>' if !quoted => angled = false,
+            ',' if !quoted && !angled => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let (name, address) = split_address(&header[..end]);
+    (!address.is_empty()).then_some((name, address))
+}
+
+/// The subject of a reply: the original's, with `Re: ` added unless it already has one.
+pub fn reply_subject(original: &Email) -> String {
     let subject = one_line(&original.subject);
-    let subject = if subject.to_ascii_lowercase().starts_with("re:") {
+    if subject.to_ascii_lowercase().starts_with("re:") {
         subject
     } else {
         format!("Re: {subject}")
-    };
+    }
+}
+
+/// A reply to `original`: to its sender, `Re:` subject, threaded by `In-Reply-To`/`References`.
+pub fn build_reply(original: &Email, from: &str, body: &str) -> String {
+    build_reply_to(original, from, &original.from_address, body)
+}
+
+/// A reply to `original` addressed to `to`, threaded like [`build_reply`].
+pub fn build_reply_to(original: &Email, from: &str, to: &str, body: &str) -> String {
+    let subject = reply_subject(original);
     let id = one_line(&original.message_id_header);
     let refs = [one_line(&original.references), id.clone()]
         .into_iter()
@@ -487,7 +525,7 @@ pub fn build_reply(original: &Email, from: &str, body: &str) -> String {
         .join(" ");
     let mut headers = vec![
         ("From", one_line(from)),
-        ("To", one_line(&original.from_address)),
+        ("To", one_line(to)),
         ("Subject", encode_subject(&subject)),
     ];
     if !id.is_empty() {

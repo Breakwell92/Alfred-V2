@@ -108,6 +108,14 @@ Alfred can read recent texts and send a text by voice. It is not the default SMS
 - "Text Kate I'm running late": Alfred reads back who it's going to (name and "mobile", or the number) and the whole message, then sends only when you say yes. "No", silence twice, or tapping the card means it isn't sent.
 - If Android won't let Alfred send directly, it opens Messages with the text filled in so you can tap send.
 
+## Email (M5)
+
+Alfred reads and sends Gmail through the server. Set it up on the Mac first: see "Gmail" in `server/README.md` (Google Cloud client, `.env` keys, `google-login`), then rebuild and restart the server.
+
+- "Anything important in my email?" summarises unread mail in the Primary inbox from the last 3 days.
+- "Reply to Kate's email saying …" or "Email Kate …": Alfred reads back who it's going to, the subject and the whole email, then sends only when you say yes, exactly like texts.
+- If Gmail isn't set up, Alfred says "Gmail isn't connected. Run google-login on the Mac."
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -285,3 +293,12 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] "Text Kate …" with two Kates: Alfred asks which one and sends nothing.
 - [ ] "Text <your own number> …" said as digits: the read-back says the number as given, and yes sends it to you.
 - [ ] Airplane mode on, send a text and say yes: Alfred says it didn't send (or couldn't confirm it went), not "Sent."
+
+### M5 Gmail device checks
+- [ ] Set up Gmail on the Mac (`server/README.md` → Gmail), rebuild and restart the server, and run `./target/release/alfred-server google-login` from `server/`: the browser sign-in finishes and the terminal says it's done.
+- [ ] Before signing in (or with the `.env` keys removed), "Anything important in my email?": Alfred says "Gmail isn't connected. Run google-login on the Mac."
+- [ ] "Anything important in my email?": Alfred summarises your unread Primary mail from the last 3 days.
+- [ ] "Read me the email from <someone>": Alfred reads the sender, subject and body.
+- [ ] "Reply to that saying …": Alfred reads back "Reply to <name and address>, subject Re: …" and the whole reply; say yes and the reply shows in Gmail in the same thread.
+- [ ] "Email <someone> about …": Alfred finds their address in your contacts and reads back the address, subject and body; say "no" and nothing is sent (check Gmail's Sent folder).
+- [ ] Ask for a change during an email read-back: a new read-back with the change; then yes sends the changed email.

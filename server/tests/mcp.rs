@@ -74,6 +74,7 @@ impl Client {
             pool: open_memory_db().await.unwrap(),
             token: Arc::from(TOKEN),
             tz: chrono_tz::Europe::London,
+            gmail: None,
         });
         let mut client = Client {
             router,
@@ -175,6 +176,7 @@ async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
             "create_list",
             "find_person",
             "forget_fact",
+            "list_emails",
             "list_facts",
             "list_gift_ideas",
             "list_items",
@@ -183,9 +185,13 @@ async fn tools_list_has_all_tools_and_no_forbidden_keywords() {
             "list_reminders",
             "mark_gift_bought",
             "ping",
+            "preview_email",
+            "read_email",
             "recall_fact",
             "remember_fact",
             "remove_item",
+            "reply_email",
+            "send_email",
             "snooze_reminder",
             "upcoming_birthdays",
             "update_person"
@@ -368,6 +374,7 @@ async fn mcp_requires_token() {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(TOKEN),
         tz: chrono_tz::Europe::London,
+        gmail: None,
     });
     let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
     let res = router.oneshot(request(&init, None, None)).await.unwrap();
