@@ -41,9 +41,20 @@ fun looksLikeNumber(s: String): Boolean {
     return t.matches(NUMBER_CHARS) && t.count { it.isDigit() } >= 3
 }
 
-/** The number to hand to the radio: digits, keeping one leading `+`. */
+/** Where a stored number's extension or dialling pause starts: `,` `;` `p` `w` `x` or "ext". */
+private val EXTENSION = Regex("[,;pwx]|ext", RegexOption.IGNORE_CASE)
+
+/** The trunk "(0)" some numbers carry after the country code, as in "+44 (0)7700 900123". */
+private val TRUNK_ZERO = Regex("\\(\\s*0\\s*\\)")
+
+/**
+ * The number to hand to the radio: digits, keeping one leading `+`. An extension or pause is cut off (a text
+ * can't reach an extension, and its digits would change the number), and so is "(0)" after a `+` country code.
+ */
 fun dialable(number: String): String {
-    val t = number.trim()
+    var t = number.trim()
+    EXTENSION.find(t)?.let { t = t.substring(0, it.range.first) }
+    if (t.startsWith("+")) t = t.replace(TRUNK_ZERO, "")
     val digits = t.filter { it.isDigit() }
     return if (t.startsWith("+")) "+$digits" else digits
 }
