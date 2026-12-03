@@ -24,7 +24,7 @@ private fun words(utterance: String): List<String> = utterance.lowercase()
 private fun containsPhrase(words: List<String>, phrase: List<String>): Boolean =
     (0..words.size - phrase.size).any { i -> phrase.indices.all { words[i + it] == phrase[it] } }
 
-private val BLOCKERS = setOf("not", "dont", "cant", "wont", "wait", "hold", "hang", "later", "tomorrow", "to", "maybe", "unless", "if")
+private val BLOCKERS = setOf("not", "dont", "cant", "wont", "wait", "hold", "hang", "later", "tomorrow", "to", "maybe", "unless", "if", "but", "except")
 
 /** A yes only counts when it is short, unqualified and not a question; otherwise the fallback decides. */
 private fun isPlainYes(utterance: String, w: List<String>): Boolean =

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.dbdigital.alfred.llm.Role
+import co.dbdigital.alfred.tools.Draft
 import kotlinx.coroutines.flow.StateFlow
 
 private val SwipeDismissDistance = 120.dp
@@ -40,9 +41,9 @@ private val SwipeDismissVelocity = 1000.dp // per second
 
 /**
  * Bottom card on a translucent scrim. Rendering is driven only by [ui]: a status line for the
- * state, the transcript, then the live partial while listening. A tap on the card calls
- * [onTapCard] (cut speech short / listen again); a tap on the scrim or a downward swipe on the
- * card calls [onDismiss].
+ * state, the draft being confirmed (if any), the transcript, then the live partial while
+ * listening. A tap on the card calls [onTapCard] (cut speech short / listen again, or stop a
+ * read-back without sending); a tap on the scrim or a downward swipe on the card calls [onDismiss].
  */
 @Composable
 fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: () -> Unit) {
@@ -93,6 +94,7 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
                 stateLine(state)?.let {
                     Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
+                current.draft?.let { DraftCard(it) }
                 current.transcript.forEach { (role, text) -> TranscriptLine(role, text) }
                 if (state is OverlayState.Listening && state.partial.isNotBlank()) {
                     TranscriptLine(Role.USER, state.partial)
@@ -106,6 +108,37 @@ fun OverlayContent(ui: StateFlow<OverlayUi>, onTapCard: () -> Unit, onDismiss: (
                     )
                 }
             }
+        }
+    }
+}
+
+/** The message awaiting Dan's yes: who it goes to, the subject if any, and the whole body. */
+@Composable
+private fun DraftCard(draft: Draft) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "${draft.kind} to ${draft.recipient}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            draft.subject?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                text = draft.body,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }

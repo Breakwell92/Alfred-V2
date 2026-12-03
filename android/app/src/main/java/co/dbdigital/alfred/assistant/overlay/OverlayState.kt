@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.assistant.overlay
 
 import co.dbdigital.alfred.llm.Role
+import co.dbdigital.alfred.tools.Draft
 
 sealed interface OverlayState {
     object Idle : OverlayState
@@ -11,4 +12,5 @@ sealed interface OverlayState {
     object Done : OverlayState
 }
 
-data class OverlayUi(val state: OverlayState, val transcript: List<Pair<Role, String>>)
+/** [draft] is the message being confirmed; shown on the card while Alfred reads it back and waits for an answer. */
+data class OverlayUi(val state: OverlayState, val transcript: List<Pair<Role, String>>, val draft: Draft? = null)

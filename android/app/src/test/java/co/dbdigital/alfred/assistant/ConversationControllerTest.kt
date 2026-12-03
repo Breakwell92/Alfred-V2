@@ -20,9 +20,21 @@ import co.dbdigital.alfred.speech.SpeechErrorKind
 import co.dbdigital.alfred.speech.SpeechEvent
 import co.dbdigital.alfred.speech.SpeechInput
 import co.dbdigital.alfred.speech.SpeechOutput
+import co.dbdigital.alfred.assistant.confirm.Answer
+import co.dbdigital.alfred.assistant.confirm.AnswerClassifier
+import co.dbdigital.alfred.assistant.confirm.AnswerFallback
+import co.dbdigital.alfred.tools.Draft
+import co.dbdigital.alfred.tools.Prepared
+import co.dbdigital.alfred.tools.ToolDefinition
 import co.dbdigital.alfred.tools.ToolLoop
 import co.dbdigital.alfred.tools.ToolRegistry
+import co.dbdigital.alfred.tools.ToolResult
+import co.dbdigital.alfred.tools.ToolSource
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +46,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -85,6 +98,7 @@ private class FakeSpeechOutput(private val suspendSpeech: Boolean = false) : Spe
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ConversationControllerTest {
     private val clock = Clock.fixed(Instant.parse("2026-12-02T09:00:00Z"), ZoneId.of("Europe/London"))
 
@@ -516,5 +530,198 @@ class ConversationControllerTest {
 
         assertEquals(1, ended.size)
         assertEquals(listOf("my car reg is XY34 ZZZ", "Noted."), ended.single().map { it.text() })
+    }
+
+    // --- Spoken confirmation ---
+
+    private class SendSource(private val draft: Draft) : ToolSource {
+        override val id = "send"
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        override suspend fun listTools() =
+            listOf(ToolDefinition("send_x", "send", buildJsonObject { }, requiresConfirmation = true))
+        override suspend fun callTool(name: String, args: JsonObject): ToolResult {
+            calls += name to args
+            return ToolResult(listOf("Sent"))
+        }
+        override suspend fun prepare(name: String, args: JsonObject) =
+            Prepared.Ready(draft, buildJsonObject { put("to", "+447700900123") })
+    }
+
+    private val draft: Draft = Draft("Text", "Kate", null, "hi", "Text to Kate: hi. Send it?")
+
+    private fun sendCall() = LlmReply(
+        Message(Role.ASSISTANT, listOf(Part.ToolCall("c1", "send_x", buildJsonObject { put("to", "Kate") }))),
+        StopReason.TOOL_USE,
+    )
+
+    /** Keywords settle "yes"/"no"; anything else falls back to UNCLEAR. */
+    private val classifier = AnswerClassifier(AnswerFallback { _, _ -> Answer.UNCLEAR })
+
+    private fun TestScope.confirmingController(
+        input: SpeechInput,
+        output: SpeechOutput,
+        provider: LlmProvider,
+        source: ToolSource,
+    ) = ConversationController(
+        input = input,
+        output = output,
+        loop = ToolLoop(provider, ToolRegistry(listOf(source))),
+        clock = clock,
+        scope = backgroundScope,
+        classifier = classifier,
+    )
+
+    private fun LlmProvider.toolResult(): Part.ToolResultPart =
+        (this as FakeLlmProvider).received[1].messages.last().parts.single() as Part.ToolResultPart
+
+    private fun said(t: String) = listOf(SpeechEvent.Final(t))
+
+    @Test
+    fun yesSendsAfterReadBack() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("yes"))
+        val output = FakeSpeechOutput(suspendSpeech = true)
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Sent."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Speaking(draft.readBack), c.ui.value.state)
+        assertEquals(draft, c.ui.value.draft)
+        assertTrue(source.calls.isEmpty())
+
+        output.release()
+        runCurrent()
+        assertEquals(1, source.calls.size)
+        assertNull(c.ui.value.draft)
+        assertEquals(listOf(draft.readBack, "Sent."), output.spoken)
+        assertEquals("Sent", provider.toolResult().content)
+    }
+
+    @Test
+    fun silenceTwiceDoesNotSend() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"))
+        val output = FakeSpeechOutput()
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(listOf(draft.readBack), output.spoken)
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertEquals(listOf(draft.readBack), output.spoken)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?"), output.spoken)
+
+        settle()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?", "I haven't sent it.", "Okay."), output.spoken)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+        assertNull(c.ui.value.draft)
+    }
+
+    @Test
+    fun unclearThenYesSends() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("hmm"), said("yes"))
+        val output = FakeSpeechOutput()
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Sent."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?", "Sent."), output.spoken)
+        assertEquals(1, source.calls.size)
+    }
+
+    @Test
+    fun speechErrorWhileListeningForAnswerIsUnclear() = runTest {
+        val input = FakeSpeechInput(
+            said("text Kate hi"),
+            listOf(SpeechEvent.Error(SpeechErrorKind.NETWORK)),
+            listOf(SpeechEvent.Error(SpeechErrorKind.NO_MATCH)),
+        )
+        val output = FakeSpeechOutput()
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?", "I haven't sent it.", "Okay."), output.spoken)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+    }
+
+    @Test
+    fun changeGoesBackToClaude() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"), said("change it to say seven"))
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Changed."))
+        val c = confirmingController(input, FakeSpeechOutput(), provider, source)
+
+        c.start()
+        runCurrent()
+        assertTrue(source.calls.isEmpty())
+        val result = provider.toolResult()
+        assertEquals("Not sent. Dan wants a change: change it to say seven", result.content)
+        assertTrue(result.isError)
+    }
+
+    @Test
+    fun cancelDuringConfirmationSendsNothing() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"))
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Sent."))
+        val c = confirmingController(input, FakeSpeechOutput(), provider, source)
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Listening)
+        assertEquals(draft, c.ui.value.draft)
+        c.cancel()
+        settle()
+        assertTrue(source.calls.isEmpty())
+        assertEquals(1, provider.received.size)
+        assertNull(c.ui.value.draft)
+    }
+
+    @Test
+    fun tapDuringReadBackSendsNothing() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"))
+        val output = FakeSpeechOutput(suspendSpeech = true)
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay, I won't."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Speaking(draft.readBack), c.ui.value.state)
+        c.onCardTapped()
+        runCurrent()
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: Dan interrupted.", provider.toolResult().content)
+        // Claude's reply is spoken; Alfred never listened for an answer to the read-back.
+        assertEquals(listOf(draft.readBack, "Okay, I won't."), output.spoken)
+        assertNull(c.ui.value.draft)
+    }
+
+    @Test
+    fun tapWhileListeningForAnswerSendsNothing() = runTest {
+        val input = FakeSpeechInput(said("text Kate hi"))
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay, I won't."))
+        val c = confirmingController(input, FakeSpeechOutput(), provider, source)
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Listening)
+        c.onCardTapped()
+        runCurrent()
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: Dan interrupted.", provider.toolResult().content)
     }
 }

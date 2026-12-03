@@ -24,6 +24,10 @@ class AnswerClassifierTest {
     @Test fun plainNo() = assertEquals(Answer.NO, classifyByKeywords("no thanks"))
     @Test fun yesWithChangeIsChange() = assertEquals(Answer.CHANGE, classifyByKeywords("yes but make it say seven"))
     @Test fun dontSendItIsUnsettled() = assertNull(classifyByKeywords("don't send it"))
+    @Test fun yesButIsUnsettled() {
+        assertNull(classifyByKeywords("yes but Sam"))
+        assertNull(classifyByKeywords("yes except Sam"))
+    }
     @Test fun mumbleIsUnsettled() = assertNull(classifyByKeywords("hmm"))
 
     @Test fun qualifiedYesIsUnsettled() {

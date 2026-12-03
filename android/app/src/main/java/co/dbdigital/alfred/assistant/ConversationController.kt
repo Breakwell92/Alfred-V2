@@ -1,6 +1,9 @@
 package co.dbdigital.alfred.assistant
 
 import android.util.Log
+import co.dbdigital.alfred.assistant.confirm.Answer
+import co.dbdigital.alfred.assistant.confirm.AnswerClassifier
+import co.dbdigital.alfred.assistant.confirm.AnswerFallback
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
 import co.dbdigital.alfred.di.ApplicationScope
@@ -22,12 +25,14 @@ import co.dbdigital.alfred.speech.SpeechInput
 import co.dbdigital.alfred.speech.SpeechOutput
 import co.dbdigital.alfred.tools.ConfirmOutcome
 import co.dbdigital.alfred.tools.ConfirmationHandler
+import co.dbdigital.alfred.tools.Draft
 import co.dbdigital.alfred.tools.ToolLoop
 import java.time.Clock
 import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -45,6 +50,7 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -59,6 +65,8 @@ class ConversationController(
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val followUpWindowMs: Long = 6000,
+    /** Decides what Dan's answer to a read-back means. The default settles by keywords alone (anything else is unclear). */
+    private val classifier: AnswerClassifier = AnswerClassifier(AnswerFallback { _, _ -> Answer.UNCLEAR }),
     /** The Alfred server's tools; null leaves them out (tests that don't need them). */
     private val remote: McpToolSource? = null,
     /** Reads the facts and people for the memory summary; null leaves the summary out. */
@@ -79,6 +87,9 @@ class ConversationController(
     private var job: Job? = null
     private var followUp = false
     private var ended = false
+
+    /** Set while a draft is being read back or its answer awaited; a tap completes it instead of relistening. */
+    private var interruption: CompletableDeferred<Unit>? = null
 
     /** Completes once the server's tools have arrived, or [REMOTE_TOOLS_DEADLINE_MS] after [start]. */
     private var remoteTools: Deferred<Unit>? = null
@@ -110,6 +121,13 @@ class ConversationController(
     }
 
     fun onCardTapped() {
+        interruption?.let { tapped ->
+            // Mid-confirmation: don't cancel the conversation, so Claude hears it wasn't sent and can reply.
+            tapped.complete(Unit)
+            output.stop()
+            input.stop()
+            return
+        }
         when (_ui.value.state) {
             is OverlayState.Speaking -> {
                 // Cancel first so the interrupted job can't carry on once speak() returns.
@@ -173,8 +191,8 @@ class ConversationController(
     }
 
     /** A recogniser that throws (rather than emitting an error) is treated as a listening failure. */
-    private suspend fun listen(followUp: Boolean): Heard = try {
-        listenOnce(followUp)
+    private suspend fun listen(followUp: Boolean, windowMs: Long = followUpWindowMs): Heard = try {
+        listenOnce(followUp, windowMs)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -183,12 +201,12 @@ class ConversationController(
     }
 
     /** In follow-up mode, gives up with [Heard.Silence] if no speech event arrives within the window. */
-    private suspend fun listenOnce(followUp: Boolean): Heard = coroutineScope {
+    private suspend fun listenOnce(followUp: Boolean, windowMs: Long): Heard = coroutineScope {
         setState(OverlayState.Listening(""))
         val events = input.listen().buffer(Channel.UNLIMITED).produceIn(this)
         try {
             val first = if (followUp) {
-                withTimeoutOrNull(followUpWindowMs) { events.receiveCatching() }
+                withTimeoutOrNull(windowMs) { events.receiveCatching() }
                     ?: return@coroutineScope Heard.Silence.also { input.stop() }
             } else {
                 events.receiveCatching()
@@ -227,7 +245,7 @@ class ConversationController(
                 val remoteUnavailable = remote?.status?.value == RemoteStatus.Unavailable
                 SystemPrompt.dynamic(ZonedDateTime.now(clock), remoteUnavailable, memory?.await())
             }.also { dynamicSystem = it }
-            loop.run(history, SystemPrompt.STATIC, dynamic, NOT_YET_CONFIRMABLE)
+            loop.run(history, SystemPrompt.STATIC, dynamic, confirmation)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmError) {
@@ -242,6 +260,50 @@ class ConversationController(
         history = outcome.history
         say(outcome.replyText)
         return true
+    }
+
+    private val confirmation = ConfirmationHandler { draft -> confirm(draft) }
+
+    /**
+     * Shows [draft], reads it back and listens for the answer. A tap meanwhile makes it [ConfirmOutcome.Interrupted];
+     * closing the overlay cancels the job, so the loop never sends.
+     */
+    private suspend fun confirm(draft: Draft): ConfirmOutcome {
+        val tapped = CompletableDeferred<Unit>()
+        interruption = tapped
+        _ui.update { it.copy(draft = draft) }
+        try {
+            return coroutineScope {
+                val asking = async { askToSend(draft) }
+                // The tap clause comes first, so a tap that races an answer never sends.
+                select {
+                    tapped.onAwait { asking.cancel(); ConfirmOutcome.Interrupted }
+                    asking.onAwait { it }
+                }
+            }
+        } finally {
+            interruption = null
+            _ui.update { it.copy(draft = null) }
+        }
+    }
+
+    /** Only a heard, clear yes is [ConfirmOutcome.Yes]; silence, failures and unclear answers get one re-ask. */
+    private suspend fun askToSend(draft: Draft): ConfirmOutcome {
+        say(draft.readBack)
+        repeat(2) { attempt ->
+            val heard = listen(followUp = true, windowMs = CONFIRM_WINDOW_MS)
+            if (heard is Heard.Text) {
+                when (classifier.classify(heard.text, draft)) {
+                    Answer.YES -> return ConfirmOutcome.Yes
+                    Answer.NO -> return ConfirmOutcome.No
+                    Answer.CHANGE -> return ConfirmOutcome.Change(heard.text)
+                    Answer.UNCLEAR -> Unit
+                }
+            }
+            if (attempt == 0) say(ASK_AGAIN)
+        }
+        say(NOT_SENT)
+        return ConfirmOutcome.Unclear
     }
 
     private suspend fun say(text: String) {
@@ -287,10 +349,12 @@ class ConversationController(
         private val remote: McpToolSource,
         private val memory: MemoryRepository,
         private val extraction: ExtractionQueue,
+        private val answerFallback: AnswerFallback,
         @ApplicationScope private val appScope: CoroutineScope,
     ) {
         fun create(scope: CoroutineScope): ConversationController = ConversationController(
             input.get(), output, loop, clock, scope,
+            classifier = AnswerClassifier(answerFallback),
             remote = remote,
             memorySnapshot = memory::snapshot,
             // The conversation's scope is cancelled as it ends, so the transcript is saved in the app's scope.
@@ -309,8 +373,11 @@ class ConversationController(
     }
 
     companion object {
-        /** Placeholder until spoken confirmation is wired in: nothing confirmable can run. */
-        private val NOT_YET_CONFIRMABLE = ConfirmationHandler { ConfirmOutcome.No }
+        /** How long Alfred waits for an answer to a read-back. */
+        const val CONFIRM_WINDOW_MS = 8000L
+
+        const val ASK_AGAIN = "Sorry, should I send it?"
+        const val NOT_SENT = "I haven't sent it."
 
         /** How long an error stays on screen after it has been spoken, before the overlay closes. */
         const val ERROR_CLOSE_DELAY_MS = 1500L
