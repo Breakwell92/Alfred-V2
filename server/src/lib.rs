@@ -4,6 +4,7 @@ pub mod birthdays;
 pub mod config;
 pub mod db;
 pub mod facts;
+pub mod gmail;
 pub mod google;
 pub mod matching;
 pub mod mcp;
