@@ -121,6 +121,16 @@ class ClaudeStrictLimitsTest {
         assertTrue((1..9).all { "write_$it" in strict })
     }
 
+    @Test fun readPrefixIsReadOnly() {
+        // read_email has more optionals than send_email, but only the read may lose strict first.
+        val tools = listOf(toolWithOptionals("send_email", 2), toolWithOptionals("read_email", 1)) +
+            (1..19).map { toolWithOptionals("write_$it", 1) }
+        // 21 strict candidates: one must go, and it is the read.
+        val strict = sentTools(tools).filter(::isStrict).map { it["name"].asText() }
+        assertFalse("read_email" in strict)
+        assertTrue("send_email" in strict)
+    }
+
     private fun toolWithOptionals(name: String, optional: Int): LlmTool = LlmTool(
         name,
         "test",

@@ -39,7 +39,7 @@ object ClaudeMapping {
     /** Claude's structured-output limits per request: more strict tools or optional parameters than this is a 400. */
     const val MAX_STRICT_TOOLS = 20
     const val MAX_STRICT_OPTIONAL_PARAMS = 24
-    private val READ_ONLY_PREFIXES = listOf("list_", "recall_", "find_", "upcoming_")
+    private val READ_ONLY_PREFIXES = listOf("list_", "recall_", "find_", "upcoming_", "read_")
 
     /** The server's reachability check is for the app, not for Claude. */
     private val EXCLUDED_TOOLS = setOf("ping", "server_ping")
@@ -124,7 +124,7 @@ object ClaudeMapping {
     /**
      * Tools with no parameters gain nothing from strict mode, so only tools with at least one property are strict.
      * If that still breaks Claude's limits, strict is dropped from read-only tools first (names starting `list_`,
-     * `recall_`, `find_` or `upcoming_`: a wrong argument there is harmless), then from the tools with the most
+     * `recall_`, `find_`, `upcoming_` or `read_`: a wrong argument there is harmless), then from the tools with the most
      * optional parameters.
      */
     internal fun strictToolNames(tools: List<LlmTool>): Set<String> {

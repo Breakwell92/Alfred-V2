@@ -57,15 +57,20 @@ class HttpMcpClient(
         return tools.mapNotNull { el ->
             val t = el as? JsonObject ?: return@mapNotNull null
             val name = t.string("name") ?: return@mapNotNull null
+            val meta = t["_meta"] as? JsonObject
             ToolDefinition(
                 name = name,
                 description = t.string("description").orEmpty(),
                 inputSchema = sanitiseToolSchema(
                     t["inputSchema"] as? JsonObject ?: JsonObject(mapOf("type" to JsonPrimitive("object"))),
                 ),
+                requiresConfirmation = meta.flag("alfred/requiresConfirmation") || name in CONFIRMED_BY_NAME,
+                hidden = meta.flag("alfred/hidden"),
             )
         }
     }
+
+    private fun JsonObject?.flag(key: String): Boolean = (this?.get(key) as? JsonPrimitive)?.booleanOrNull ?: false
 
     override suspend fun callTool(name: String, args: JsonObject): ToolResult {
         val result = request("tools/call", buildJsonObject {
@@ -254,6 +259,8 @@ class HttpMcpClient(
 
     private companion object {
         const val PROTOCOL_VERSION = "2025-06-18"
+        /** Sends are confirmed even if an older server forgets the marker. */
+        val CONFIRMED_BY_NAME = setOf("send_email", "reply_email")
         const val SESSION_HEADER = "Mcp-Session-Id"
         val JSON = "application/json".toMediaType()
     }

@@ -28,7 +28,7 @@ class ToolRegistry(private val sources: List<ToolSource>) {
         return map
     }
 
-    suspend fun tools(): List<ToolDefinition> = entries().values.map { it.definition }
+    suspend fun tools(): List<ToolDefinition> = entries().values.map { it.definition }.filterNot { it.hidden }
 
     suspend fun call(name: String, args: JsonObject): ToolResult {
         val entry = entries()[name] ?: return ToolResult(listOf("Unknown tool: $name"), isError = true)
