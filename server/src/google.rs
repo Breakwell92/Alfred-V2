@@ -488,7 +488,16 @@ async fn fetch_email(
         .map_err(|e| anyhow!("reading the Gmail profile failed: {}", e.without_url()))?;
     let status = res.status();
     if !status.is_success() {
-        bail!("reading the Gmail profile failed: {status}");
+        // Google's error message explains a 403 (API not enabled, scope not granted). The profile
+        // endpoint's error body holds no mail content or tokens.
+        let reason = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
+            .map(|m| format!(" ({m})"))
+            .unwrap_or_default();
+        bail!("reading the Gmail profile failed: {status}{reason}");
     }
     let profile: Profile = res.json().await.context("unexpected Gmail profile reply")?;
     Ok(profile.email_address)
