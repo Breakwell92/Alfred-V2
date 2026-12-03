@@ -9,6 +9,7 @@ import android.service.voice.VoiceInteractionSession
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -71,6 +72,9 @@ class AlfredSession(
         window.window?.let { w ->
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            // On the lock screen the screen times out after about 5 seconds, and sleeping hides the session
+            // mid-answer. Keep it on while the overlay is visible; the overlay closes itself after silence.
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             installOwners(w.decorView)
         }
     }
