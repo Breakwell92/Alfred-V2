@@ -26,6 +26,17 @@ class AnswerClassifierTest {
     @Test fun dontSendItIsUnsettled() = assertNull(classifyByKeywords("don't send it"))
     @Test fun mumbleIsUnsettled() = assertNull(classifyByKeywords("hmm"))
 
+    @Test fun qualifiedYesIsUnsettled() {
+        listOf("I'm not sure", "not ok", "that's not correct", "are you sure?", "send it to Tom", "do it later",
+            "yes I think so go ahead then", "ok but to Tom not Sam", "not yet, okay?").forEach {
+            assertNull(it, classifyByKeywords(it))
+        }
+    }
+
+    @Test fun shortYesStaysYes() {
+        listOf("Yes please", "yeah send it", "go ahead", "ok").forEach { assertEquals(it, Answer.YES, classifyByKeywords(it)) }
+    }
+
     @Test fun wholeWordsOnly() {
         assertNull(classifyByKeywords("I know nothing"))
         assertEquals(Answer.YES, classifyByKeywords("Okay."))

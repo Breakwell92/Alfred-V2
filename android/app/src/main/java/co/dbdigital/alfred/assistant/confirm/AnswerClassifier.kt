@@ -24,6 +24,12 @@ private fun words(utterance: String): List<String> = utterance.lowercase()
 private fun containsPhrase(words: List<String>, phrase: List<String>): Boolean =
     (0..words.size - phrase.size).any { i -> phrase.indices.all { words[i + it] == phrase[it] } }
 
+private val BLOCKERS = setOf("not", "dont", "cant", "wont", "wait", "hold", "hang", "later", "tomorrow", "to", "maybe", "unless", "if")
+
+/** A yes only counts when it is short, unqualified and not a question; otherwise the fallback decides. */
+private fun isPlainYes(utterance: String, w: List<String>): Boolean =
+    w.size <= 4 && !utterance.trimEnd().endsWith("?") && w.none { it in BLOCKERS || it.endsWith("n't") }
+
 /** The answer when the keywords settle it, or null when they don't (both yes and no words, or neither). */
 fun classifyByKeywords(utterance: String): Answer? {
     val w = words(utterance)
@@ -32,7 +38,7 @@ fun classifyByKeywords(utterance: String): Answer? {
     val yes = YES_PHRASES.any { containsPhrase(w, it) }
     val no = NO_PHRASES.any { containsPhrase(w, it) }
     return when {
-        yes && !no -> Answer.YES
+        yes && !no -> if (isPlainYes(utterance, w)) Answer.YES else null
         no && !yes -> Answer.NO
         else -> null
     }
