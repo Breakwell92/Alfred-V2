@@ -10,8 +10,10 @@ data class PhoneNumber(val number: String, val isMobile: Boolean)
 
 data class PhoneContact(val name: String, val phones: List<PhoneNumber>, val emails: List<String>)
 
+const val CONTACTS_PERMISSION_MESSAGE = "I don't have permission to read your contacts. Open the Alfred app to allow it."
+
 interface ContactsReader {
-    /** Every contact on the phone; empty when the contacts permission isn't granted. */
+    /** Every contact on the phone. Throws [SecurityException] without READ_CONTACTS, so "no access" isn't "not found". */
     suspend fun all(): List<PhoneContact>
 }
 

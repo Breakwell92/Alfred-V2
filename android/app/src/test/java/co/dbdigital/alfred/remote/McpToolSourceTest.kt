@@ -269,7 +269,7 @@ class McpToolSourceTest {
         s.awaitTools(4000)
         val p = ToolRegistry(listOf(s)).prepare("send_email", emailArgs)
         val ready = p as Prepared.Ready
-        assertEquals(Draft("Email", "Kat <kat@x.com>", "Hi", "Running late", "Email Kat <kat@x.com>, subject Hi: Running late. Send it?"), ready.draft)
+        assertEquals(Draft("Email", "Kat <kat@x.com>", "Hi", "Running late", "Email Kat, kat@x.com, subject Hi: Running late. Shall I send that?"), ready.draft)
         assertEquals(emailArgs, ready.args)
         val call = seen ?: error("no preview call")
         assertEquals("preview_email", call.first)
@@ -287,7 +287,55 @@ class McpToolSourceTest {
         s.awaitTools(4000)
         val ready = s.prepare("reply_email", emailArgs) as Prepared.Ready
         assertEquals("Reply", ready.draft.kind)
-        assertEquals("Reply to Kat, subject Re: Hi: Yes. Send it?", ready.draft.readBack)
+        assertEquals("Reply to Kat, subject Re: Hi: Yes. Shall I send that?", ready.draft.readBack)
+    }
+
+    @Test
+    fun emailReadBackSpeaksNameAndAddress() {
+        assertEquals(
+            "Email Kat Smith, kat@x.com, subject Hi: Running late. Shall I send that?",
+            emailReadBack("Email", "Kat Smith <kat@x.com>", "Hi", "Running late"),
+        )
+        assertEquals(
+            "Email kat@x.com, subject Hi: Running late. Shall I send that?",
+            emailReadBack("Email", "kat@x.com", "Hi", "Running late"),
+        )
+        assertEquals(
+            "Reply to Smith, Kat, kat@x.com, subject Re: Hi: Yes! Shall I send that?",
+            emailReadBack("Reply", "\"Smith, Kat\" <kat@x.com>", "Re: Hi", "Yes!"),
+        )
+    }
+
+    @Test
+    fun emailReadBackOmitsEmptySubject() {
+        assertEquals("Email kat@x.com: Hello. Shall I send that?", emailReadBack("Email", "kat@x.com", "", "Hello"))
+        assertEquals("Email kat@x.com: Hello. Shall I send that?", emailReadBack("Email", "kat@x.com", "  ", "Hello"))
+        assertEquals("Email kat@x.com: Hello. Shall I send that?", emailReadBack("Email", "kat@x.com", null, "Hello"))
+    }
+
+    @Test
+    fun emailReadBackCapsSubjectAndName() {
+        val long = "x".repeat(300)
+        val r = emailReadBack("Email", "${"N".repeat(300)} <kat@x.com>", long, "Body")
+        assertEquals(
+            "Email ${"N".repeat(120)}…, kat@x.com, subject ${"x".repeat(120)}…: Body. Shall I send that?",
+            r,
+        )
+    }
+
+    @Test
+    fun previewDraftKeepsFullSubjectForTheCard() = runTest {
+        val subject = "s".repeat(300)
+        val s = source(settingsWithServer()) {
+            FakeMcpClient(call = { _, _ ->
+                ToolResult(listOf("""{"kind":"Email","recipient":"kat@x.com","subject":"$subject","body":"Hi"}"""))
+            })
+        }
+        s.prefetch()
+        s.awaitTools(4000)
+        val ready = s.prepare("send_email", emailArgs) as Prepared.Ready
+        assertEquals(subject, ready.draft.subject)
+        assertFalse(ready.draft.readBack.contains(subject))
     }
 
     @Test

@@ -104,8 +104,10 @@ Alfred can read recent texts and send a text by voice. It is not the default SMS
 
 - Because Alfred is sideloaded, Android blocks the SMS permissions until you allow restricted settings: Settings → Apps → Alfred (App info) → ⋮ (top right) → Allow restricted settings, and confirm.
 - Then on Alfred's home screen tap **Allow texts** on the Texts row and allow SMS and Contacts. If the dialog doesn't appear, the button opens App info: Permissions → SMS → Allow, and Contacts → Allow.
-- "Any new texts?" reads up to 10 unread texts from the last 7 days, newest first, with the contact's name (or the number). Reading never marks texts as read.
-- "Text Kate I'm running late": Alfred reads back who it's going to (name and "mobile", or the number) and the whole message, then sends only when you say yes. "No", silence twice, or tapping the card means it isn't sent.
+- "Any new texts?" reads up to 10 unread texts from the last 7 days, newest first, with the contact's name (or "unknown sender" and the number). Reading never marks texts as read.
+- Limitation: Alfred reads SMS only. RCS chats (Samsung Messages chat features, shown as "Chat" or with a typing indicator) aren't visible to apps, so they're never read out, and "No unread SMS texts" doesn't mean there are no messages.
+- Without the Contacts permission Alfred says "I don't have permission to read your contacts", rather than "I can't find" someone; texts are still read, labelled by number.
+- "Text Kate I'm running late": Alfred reads back who it's going to in full (name and "mobile" or "phone", or the number) and the whole message, e.g. "Text Kate Smith, mobile: I'm running late. Shall I send that?", then sends only when you say yes. "No", silence twice, or tapping the card means it isn't sent. If the read-back couldn't be spoken to the end, Alfred doesn't listen for an answer and nothing is sent.
 - If Android won't let Alfred send directly, it opens Messages with the text filled in so you can tap send.
 
 ## Email (M5)
@@ -113,7 +115,7 @@ Alfred can read recent texts and send a text by voice. It is not the default SMS
 Alfred reads and sends Gmail through the server. Set it up on the Mac first: see "Gmail" in `server/README.md` (Google Cloud client, `.env` keys, `google-login`), then rebuild and restart the server.
 
 - "Anything important in my email?" summarises unread mail in the Primary inbox from the last 3 days.
-- "Reply to Kate's email saying …" or "Email Kate …": Alfred reads back who it's going to, the subject and the whole email, then sends only when you say yes, exactly like texts.
+- "Reply to Kate's email saying …" or "Email Kate …": Alfred reads back who it's going to (name and address), the subject (if there is one) and the whole email, then sends only when you say yes, exactly like texts. Very long names and subjects are cut short in the spoken read-back; the card on screen shows them in full.
 - If Gmail isn't set up, Alfred says "Gmail isn't connected. Run google-login on the Mac."
 
 ## Architecture
@@ -286,7 +288,10 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] App info → ⋮ → Allow restricted settings, then Allow texts on the home checklist grants SMS and Contacts; the Texts row shows ✓.
 - [ ] "Any new texts?": Alfred reads unread texts with names (or numbers) and times; they are still unread in Samsung Messages afterwards.
 - [ ] "Read my texts from <someone>": only that person's texts are read.
-- [ ] "Text <someone> …": Alfred reads back the name, "mobile" and the whole message.
+- [ ] "Text <someone> …": Alfred reads back the name, "mobile" (or "phone" for a landline) and the whole message, ending "Shall I send that?".
+- [ ] Have someone send you an RCS chat message (Samsung Messages shows it as a chat) and an ordinary SMS: "Any new texts?" reads the SMS only, as documented. If nothing but RCS chats are unread, Alfred says "No unread SMS texts in the last 7 days."
+- [ ] Turn off Contacts permission for Alfred, then "Text Kate …": Alfred says it doesn't have permission to read your contacts (not "I can't find Kate"). Turn it back on.
+- [ ] Tap the card during the send after saying yes: the text still sends and Alfred says "Sent."
 - [ ] During the read-back, ask for a change by voice ("change it to say seven instead"): a new read-back with the change.
 - [ ] Say yes: Alfred says "Sent." and the text shows in Samsung Messages in that conversation.
 - [ ] Say "no": nothing is sent. Stay silent twice: Alfred says "I haven't sent it." and nothing is sent.

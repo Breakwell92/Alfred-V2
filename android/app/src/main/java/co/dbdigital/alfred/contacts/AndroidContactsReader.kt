@@ -11,20 +11,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/** Reads phone contacts. Returns an empty list without READ_CONTACTS; never logs names or numbers. */
+/** Reads phone contacts. Throws [SecurityException] without READ_CONTACTS; never logs names or numbers. */
 class AndroidContactsReader @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : ContactsReader {
 
     override suspend fun all(): List<PhoneContact> = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            return@withContext emptyList()
+            throw SecurityException("READ_CONTACTS not granted")
         }
-        try {
-            read()
-        } catch (e: SecurityException) {
-            emptyList()
-        }
+        read()
     }
 
     private fun read(): List<PhoneContact> {

@@ -10,6 +10,15 @@ data class ToolDefinition(
     val hidden: Boolean = false,
 )
 
+/**
+ * How every read-back ends. Deliberately free of yes-words ("send it"), so the tail of the speech caught by
+ * the recogniser can't read as agreement.
+ */
+const val READ_BACK_QUESTION = "Shall I send that?"
+
+/** Ends [body] with a full stop unless it already ends a sentence, ready for [READ_BACK_QUESTION]. */
+fun withStop(body: String): String = if (body.isNotEmpty() && body.last() in ".!?…") body else "$body."
+
 /** What is read back to Dan before a send. [kind] is "Text", "Email" or "Reply". */
 data class Draft(
     val kind: String,

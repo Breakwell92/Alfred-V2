@@ -3,6 +3,7 @@ package co.dbdigital.alfred.tools.local.sms
 import android.content.Intent
 import androidx.core.net.toUri
 import co.dbdigital.alfred.assistant.ActivityStarter
+import co.dbdigital.alfred.contacts.CONTACTS_PERMISSION_MESSAGE
 import co.dbdigital.alfred.contacts.ContactMatch
 import co.dbdigital.alfred.contacts.ContactsReader
 import co.dbdigital.alfred.contacts.LivePeople
@@ -16,10 +17,12 @@ import co.dbdigital.alfred.sms.looksLikeNumber
 import co.dbdigital.alfred.tools.ConfirmableTool
 import co.dbdigital.alfred.tools.Draft
 import co.dbdigital.alfred.tools.Prepared
+import co.dbdigital.alfred.tools.READ_BACK_QUESTION
 import co.dbdigital.alfred.tools.ToolDefinition
 import co.dbdigital.alfred.tools.ToolResult
 import co.dbdigital.alfred.tools.local.calendar.errorResult
 import co.dbdigital.alfred.tools.local.calendar.requiredString
+import co.dbdigital.alfred.tools.withStop
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,9 +79,14 @@ class SendTextTool internal constructor(
 
         if (looksLikeNumber(to)) {
             val given = to.trim().replace(Regex("\\s+"), " ")
-            return ready(recipient = given, spokenName = given, number = dialable(to), message = message)
+            return ready(recipient = given, number = dialable(to), message = message)
         }
-        val contact = when (val m = resolveContact(to, contacts.all(), people.livePeople())) {
+        val all = try {
+            contacts.all()
+        } catch (e: SecurityException) {
+            return Prepared.Refused(CONTACTS_PERMISSION_MESSAGE)
+        }
+        val contact = when (val m = resolveContact(to, all, people.livePeople())) {
             is ContactMatch.One -> m.contact
             is ContactMatch.Many -> return Prepared.Refused(whichOne(m.names))
             ContactMatch.None -> return Prepared.Refused(notFound(to))
@@ -91,12 +99,12 @@ class SendTextTool internal constructor(
             return Prepared.Refused("${contact.name} has more than one $kind: ${joinAnd(mobiles)}. Which one?")
         }
         val label = if (number.isMobile) "mobile" else "phone"
-        return ready("${contact.name}, $label", contact.name, dialable(number.number), message)
+        return ready("${contact.name}, $label", dialable(number.number), message)
     }
 
-    private fun ready(recipient: String, spokenName: String, number: String, message: String): Prepared {
-        val stop = if (message.last() in ".!?…") "" else "."
-        val draft = Draft("Text", recipient, null, message, "Text $spokenName: $message$stop Send it?")
+    /** The read-back names the recipient in full ("Kate Smith, mobile" or the number as given). */
+    private fun ready(recipient: String, number: String, message: String): Prepared {
+        val draft = Draft("Text", recipient, null, message, "Text $recipient: ${withStop(message)} $READ_BACK_QUESTION")
         val resolved = buildJsonObject {
             put("to", number)
             put("message", message)

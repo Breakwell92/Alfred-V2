@@ -4,9 +4,11 @@ import android.util.Log
 import co.dbdigital.alfred.data.SettingsRepository
 import co.dbdigital.alfred.tools.Draft
 import co.dbdigital.alfred.tools.Prepared
+import co.dbdigital.alfred.tools.READ_BACK_QUESTION
 import co.dbdigital.alfred.tools.ToolDefinition
 import co.dbdigital.alfred.tools.ToolResult
 import co.dbdigital.alfred.tools.ToolSource
+import co.dbdigital.alfred.tools.withStop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -161,9 +163,7 @@ class McpToolSource(
         val body = json?.str("body")
         if (kind == null || recipient == null || body == null) return UNREACHABLE
         val subject = json.str("subject")
-        val lead = if (kind == "Reply") "Reply to" else kind
-        val readBack = "$lead $recipient, subject ${subject.orEmpty()}: $body. Send it?"
-        return Prepared.Ready(Draft(kind, recipient, subject, body, readBack), args)
+        return Prepared.Ready(Draft(kind, recipient, subject, body, emailReadBack(kind, recipient, subject, body)), args)
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -231,4 +231,26 @@ class McpToolSource(
         /** Server tools that change reminders; the phone syncs straight after one so it can plan the alarm. */
         private val REMINDER_WRITE_TOOLS = setOf("add_reminder", "cancel_reminder", "snooze_reminder")
     }
+}
+
+/** Longest display name or subject spoken in a read-back; the draft card still shows them in full. */
+private const val SPOKEN_FIELD_MAX = 120
+
+private val NAMED_ADDRESS = Regex("^(.*?)\\s*<([^<>]+)>$")
+
+private fun capped(s: String) = if (s.length <= SPOKEN_FIELD_MAX) s else s.take(SPOKEN_FIELD_MAX).trimEnd() + "…"
+
+/**
+ * The spoken read-back for an email or reply: "Name, address" (not "Name <address>"), the subject only when
+ * there is one, then the whole body. Display name and subject are capped at [SPOKEN_FIELD_MAX] characters.
+ */
+internal fun emailReadBack(kind: String, recipient: String, subject: String?, body: String): String {
+    val who = NAMED_ADDRESS.find(recipient.trim())?.let { m ->
+        val name = m.groupValues[1].trim().trim('"').trim()
+        val address = m.groupValues[2].trim()
+        if (name.isEmpty()) address else "${capped(name)}, $address"
+    } ?: recipient.trim()
+    val lead = if (kind == "Reply") "Reply to" else kind
+    val about = subject?.trim()?.takeIf { it.isNotEmpty() }?.let { ", subject ${capped(it)}" }.orEmpty()
+    return "$lead $who$about: ${withStop(body)} $READ_BACK_QUESTION"
 }

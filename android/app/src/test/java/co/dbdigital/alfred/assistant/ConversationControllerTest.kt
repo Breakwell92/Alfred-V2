@@ -558,7 +558,7 @@ class ConversationControllerTest {
             Prepared.Ready(draft, buildJsonObject { put("to", "+447700900123") })
     }
 
-    private val draft: Draft = Draft("Text", "Kate", null, "hi", "Text to Kate: hi. Send it?")
+    private val draft: Draft = Draft("Text", "Kate", null, "hi", "Text Kate, mobile: hi. Shall I send that?")
 
     private fun sendCall() = LlmReply(
         Message(Role.ASSISTANT, listOf(Part.ToolCall("c1", "send_x", buildJsonObject { put("to", "Kate") }))),

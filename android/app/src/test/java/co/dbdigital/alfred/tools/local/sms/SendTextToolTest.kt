@@ -45,10 +45,11 @@ class SendTextToolTest {
         }
     }
 
-    private class Contacts(val list: List<PhoneContact>) : ContactsReader {
+    private class Contacts(val list: List<PhoneContact>, val denied: Boolean = false) : ContactsReader {
         var reads = 0
         override suspend fun all(): List<PhoneContact> {
             reads++
+            if (denied) throw SecurityException("no contacts")
             return list
         }
     }
@@ -94,7 +95,7 @@ class SendTextToolTest {
     @Test fun prepareResolvesNumber() = runBlocking {
         val r = ready(tool().prepare(args("Kate Smith", "Running late")))
         assertEquals(
-            Draft("Text", "Kate Smith, mobile", null, "Running late", "Text Kate Smith: Running late. Send it?"),
+            Draft("Text", "Kate Smith, mobile", null, "Running late", "Text Kate Smith, mobile: Running late. Shall I send that?"),
             r.draft,
         )
         assertEquals("07700900123", r.args["to"]!!.jsonPrimitive.content)
@@ -104,7 +105,7 @@ class SendTextToolTest {
     @Test fun prepareFollowsPeopleRelationship() = runBlocking {
         val r = ready(tool().prepare(args("my mum", "Home soon!")))
         assertEquals("Mary Breakwell, mobile", r.draft.recipient)
-        assertEquals("Text Mary Breakwell: Home soon! Send it?", r.draft.readBack)
+        assertEquals("Text Mary Breakwell, mobile: Home soon! Shall I send that?", r.draft.readBack)
         assertEquals("07700900333", r.args["to"]!!.jsonPrimitive.content)
     }
 
@@ -133,18 +134,55 @@ class SendTextToolTest {
         val short = ready(tool().prepare(args("60060", "STOP")))
         assertEquals("60060", short.args["to"]!!.jsonPrimitive.content)
         assertEquals("60060", short.draft.recipient)
-        assertEquals("Text 60060: STOP. Send it?", short.draft.readBack)
+        assertEquals("Text 60060: STOP. Shall I send that?", short.draft.readBack)
 
         val full = ready(tool().prepare(args("+44 (7700) 900-999", "hi")))
         assertEquals("+447700900999", full.args["to"]!!.jsonPrimitive.content)
         assertEquals("+44 (7700) 900-999", full.draft.recipient)
-        assertEquals("Text +44 (7700) 900-999: hi. Send it?", full.draft.readBack)
+        assertEquals("Text +44 (7700) 900-999: hi. Shall I send that?", full.draft.readBack)
     }
 
     @Test fun rawNumberThatIsAContactStillReadsAsGiven() = runBlocking {
         val r = ready(tool().prepare(args("07700 900456", "hi")))
         assertEquals("07700900456", r.args["to"]!!.jsonPrimitive.content)
         assertEquals("07700 900456", r.draft.recipient)
+    }
+
+    @Test fun landlineReadsBackAsPhone() = runBlocking {
+        val t = SendTextTool(
+            FakeSender(SendOutcome.Sent),
+            Contacts(listOf(PhoneContact("Bob Hall", listOf(PhoneNumber("01632 960009", false)), emptyList()))),
+            People(emptyList()),
+            FakeStarter(),
+        )
+        val r = ready(t.prepare(args("Bob", "hi")))
+        assertEquals("Bob Hall, phone", r.draft.recipient)
+        assertEquals("Text Bob Hall, phone: hi. Shall I send that?", r.draft.readBack)
+    }
+
+    @Test fun rawNumberWithTrunkZeroAfterCountryCode() = runBlocking {
+        val r = ready(tool().prepare(args("+44 (0)7700 900123", "hi")))
+        assertEquals("+447700900123", r.args["to"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun contactNumberWithExtensionSendsToTheMainNumber() = runBlocking {
+        val t = SendTextTool(
+            FakeSender(SendOutcome.Sent),
+            Contacts(listOf(PhoneContact("Office", listOf(PhoneNumber("01632 960009;12", false)), emptyList()))),
+            People(emptyList()),
+            FakeStarter(),
+        )
+        assertEquals("01632960009", ready(t.prepare(args("Office", "hi"))).args["to"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun withoutContactsPermissionSaysSo() = runBlocking {
+        val t = SendTextTool(FakeSender(SendOutcome.Sent), Contacts(emptyList(), denied = true), People(emptyList()), FakeStarter())
+        assertEquals(
+            Prepared.Refused("I don't have permission to read your contacts. Open the Alfred app to allow it."),
+            t.prepare(args("Kate", "hi")),
+        )
+        // A raw number doesn't need contacts.
+        assertEquals("07700900123", ready(t.prepare(args("07700 900123", "hi"))).args["to"]!!.jsonPrimitive.content)
     }
 
     @Test fun twoDigitsIsNotANumber() = runBlocking {

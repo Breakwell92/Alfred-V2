@@ -1,5 +1,6 @@
 package co.dbdigital.alfred.tools.local.contacts
 
+import co.dbdigital.alfred.contacts.CONTACTS_PERMISSION_MESSAGE
 import co.dbdigital.alfred.contacts.ContactMatch
 import co.dbdigital.alfred.contacts.ContactsReader
 import co.dbdigital.alfred.contacts.LivePeople
@@ -41,7 +42,12 @@ class FindContactTool @Inject constructor(
 
     override suspend fun call(args: JsonObject): ToolResult {
         val name = requiredString(args, "name").getOrElse { return errorResult(it.message ?: "name is required") }
-        return when (val m = resolveContact(name, reader.all(), people.livePeople())) {
+        val all = try {
+            reader.all()
+        } catch (e: SecurityException) {
+            return errorResult(CONTACTS_PERMISSION_MESSAGE)
+        }
+        return when (val m = resolveContact(name, all, people.livePeople())) {
             is ContactMatch.One -> ToolResult(listOf(describe(m.contact)))
             is ContactMatch.Many -> errorResult("I've got ${joinNames(m.names)}. Which one?")
             ContactMatch.None -> errorResult("I can't find ${name.trim()} in your contacts.")

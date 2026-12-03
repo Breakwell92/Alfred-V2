@@ -14,8 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FindContactToolTest {
-    private class Reader(val list: List<PhoneContact>) : ContactsReader {
-        override suspend fun all() = list
+    private class Reader(val list: List<PhoneContact>, val denied: Boolean = false) : ContactsReader {
+        override suspend fun all(): List<PhoneContact> = if (denied) throw SecurityException("no contacts") else list
     }
 
     private object NoPeople : LivePeople {
@@ -58,5 +58,11 @@ class FindContactToolTest {
     @Test fun missingPermissionMeansEmptyReaderSoNotFound() = runBlocking {
         val t = FindContactTool(Reader(emptyList()), NoPeople)
         assertEquals(listOf("I can't find Kate in your contacts."), t.call(args("Kate")).content)
+    }
+
+    @Test fun withoutContactsPermissionSaysSo() = runBlocking {
+        val r = FindContactTool(Reader(emptyList(), denied = true), NoPeople).call(args("Kate"))
+        assertTrue(r.isError)
+        assertEquals(listOf("I don't have permission to read your contacts. Open the Alfred app to allow it."), r.content)
     }
 }

@@ -33,8 +33,8 @@ class ReadTextsToolTest {
         }
     }
 
-    private class Contacts(val list: List<PhoneContact>) : ContactsReader {
-        override suspend fun all() = list
+    private class Contacts(val list: List<PhoneContact>, val denied: Boolean = false) : ContactsReader {
+        override suspend fun all(): List<PhoneContact> = if (denied) throw SecurityException("no contacts") else list
     }
 
     private object NoPeople : LivePeople {
@@ -79,7 +79,33 @@ class ReadTextsToolTest {
 
     @Test fun unknownSenderShowsNumber() = runBlocking {
         val r = tool(FakeReader(listOf(Sms("+447700900999", "Your parcel is here", minutesAgo(5), read = true)))).call(args())
-        assertEquals(listOf("+447700900999 (Thu 3 Dec 11:55): Your parcel is here"), r.content)
+        assertEquals(listOf("unknown sender +447700900999 (Thu 3 Dec 11:55): Your parcel is here"), r.content)
+    }
+
+    @Test fun alphanumericSenderIsMarkedUnknown() = runBlocking {
+        // A sender ID can be any text, including a contact's name, so a non-contact is always labelled.
+        val r = tool(FakeReader(listOf(Sms("Kate Smith", "Click this link", minutesAgo(5), read = false)))).call(args())
+        assertEquals(listOf("unknown sender Kate Smith (Thu 3 Dec 11:55, unread): Click this link"), r.content)
+    }
+
+    @Test fun withoutContactsPermissionFromSaysSo() = runBlocking {
+        val r = ReadTextsTool(FakeReader(emptyList()), Contacts(emptyList(), denied = true), NoPeople, clock)
+            .call(args(from = "Kate"))
+        assertTrue(r.isError)
+        assertEquals(listOf("I don't have permission to read your contacts. Open the Alfred app to allow it."), r.content)
+    }
+
+    @Test fun withoutContactsPermissionStillReadsByNumber() = runBlocking {
+        val texts = listOf(Sms("+447700900123", "hi", minutesAgo(5), read = true))
+        val r = ReadTextsTool(FakeReader(texts), Contacts(emptyList(), denied = true), NoPeople, clock).call(args())
+        assertFalse(r.isError)
+        assertEquals(listOf("unknown sender +447700900123 (Thu 3 Dec 11:55): hi"), r.content)
+    }
+
+    @Test fun descriptionSaysSmsOnly() {
+        val d = tool(FakeReader(emptyList())).definition.description
+        assertTrue(d, d.contains("SMS only"))
+        assertTrue(d, d.contains("RCS"))
     }
 
     @Test fun fromFiltersByContactNumbers() = runBlocking {
@@ -120,12 +146,12 @@ class ReadTextsToolTest {
         val r = tool(reader).call(args())
         assertEquals(now.minus(Duration.ofDays(7)).toEpochMilli(), reader.since)
         assertFalse(r.isError)
-        assertEquals(listOf("No texts in the last 7 days."), r.content)
+        assertEquals(listOf("No SMS texts in the last 7 days."), r.content)
     }
 
     @Test fun noUnreadTexts() = runBlocking {
         val r = tool(FakeReader(listOf(Sms("60060", "seen", minutesAgo(5), read = true)))).call(args(unreadOnly = true))
-        assertEquals(listOf("No unread texts in the last 7 days."), r.content)
+        assertEquals(listOf("No unread SMS texts in the last 7 days."), r.content)
     }
 
     @Test fun noPermissionIsError() = runBlocking {
