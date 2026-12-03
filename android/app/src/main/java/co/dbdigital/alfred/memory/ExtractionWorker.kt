@@ -130,6 +130,10 @@ class ExtractionRunner(
     ) {
         val changed = mutableListOf<String>()
         for (fact in facts) {
+            if (belongsInPeople(fact, people)) {
+                Log.i(TAG, "Skipped ${normaliseKey(fact.key)}: People holds that")
+                continue
+            }
             val outcome = try {
                 memory.upsertExtracted(fact.key, fact.value, matchPerson(fact.person, people))
             } catch (e: IllegalArgumentException) {
