@@ -1,0 +1,73 @@
+package co.dbdigital.alfred.assistant.confirm
+
+import co.dbdigital.alfred.tools.Draft
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class AnswerClassifierTest {
+    private val draft = Draft("Text", "Sam", null, "Running late", "Text to Sam: Running late")
+
+    private class Fallback(var answer: Answer = Answer.UNCLEAR, val failure: Throwable? = null) : AnswerFallback {
+        var calls = 0
+        override suspend fun classify(utterance: String, draft: Draft): Answer {
+            calls++
+            failure?.let { throw it }
+            return answer
+        }
+    }
+
+    @Test fun plainYes() = assertEquals(Answer.YES, classifyByKeywords("Yes please"))
+    @Test fun plainNo() = assertEquals(Answer.NO, classifyByKeywords("no thanks"))
+    @Test fun yesWithChangeIsChange() = assertEquals(Answer.CHANGE, classifyByKeywords("yes but make it say seven"))
+    @Test fun dontSendItIsUnsettled() = assertNull(classifyByKeywords("don't send it"))
+    @Test fun mumbleIsUnsettled() = assertNull(classifyByKeywords("hmm"))
+
+    @Test fun wholeWordsOnly() {
+        assertNull(classifyByKeywords("I know nothing"))
+        assertEquals(Answer.YES, classifyByKeywords("Okay."))
+        assertEquals(Answer.YES, classifyByKeywords("ok!"))
+        assertNull(classifyByKeywords("okayish"))
+    }
+
+    @Test fun phrasesAndPunctuation() {
+        assertEquals(Answer.YES, classifyByKeywords("Go ahead!"))
+        assertEquals(Answer.NO, classifyByKeywords("Never mind."))
+        assertEquals(Answer.NO, classifyByKeywords("Don’t."))
+        assertEquals(Answer.CHANGE, classifyByKeywords("Actually, wait"))
+    }
+
+    @Test fun sayNeedsWordsAfterIt() {
+        assertEquals(Answer.CHANGE, classifyByKeywords("say seven instead"))
+        assertEquals(Answer.CHANGE, classifyByKeywords("say hello"))
+        assertNull(classifyByKeywords("hmm say"))
+        assertEquals(Answer.YES, classifyByKeywords("yes say"))
+    }
+
+    @Test fun fallbackUsedWhenUnsettled() = runTest {
+        val fb = Fallback(Answer.NO)
+        assertEquals(Answer.NO, AnswerClassifier(fb).classify("hmm", draft))
+        assertEquals(1, fb.calls)
+    }
+
+    @Test fun fallbackFailureIsUnclear() = runTest {
+        val fb = Fallback(failure = IllegalStateException("boom"))
+        assertEquals(Answer.UNCLEAR, AnswerClassifier(fb).classify("hmm", draft))
+    }
+
+    @Test fun cancellationPropagates() = runTest {
+        val fb = Fallback(failure = CancellationException("stop"))
+        var thrown: Throwable? = null
+        try { AnswerClassifier(fb).classify("hmm", draft) } catch (e: CancellationException) { thrown = e }
+        assertEquals("stop", thrown?.message)
+    }
+
+    @Test fun keywordsSkipFallback() = runTest {
+        val fb = Fallback(Answer.NO)
+        assertEquals(Answer.YES, AnswerClassifier(fb).classify("yes", draft))
+        assertEquals(0, fb.calls)
+    }
+}

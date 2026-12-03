@@ -1,6 +1,8 @@
 package co.dbdigital.alfred.di
 
+import co.dbdigital.alfred.assistant.confirm.AnswerFallback
 import co.dbdigital.alfred.llm.LlmProvider
+import co.dbdigital.alfred.llm.claude.ClaudeAnswerClassifier
 import co.dbdigital.alfred.llm.claude.ClaudeFactExtractor
 import co.dbdigital.alfred.llm.claude.ClaudeProvider
 import co.dbdigital.alfred.memory.FactExtractor
@@ -21,6 +23,9 @@ abstract class LlmBindingsModule {
 
     @Binds @Singleton
     abstract fun factExtractor(impl: ClaudeFactExtractor): FactExtractor
+
+    @Binds @Singleton
+    abstract fun answerFallback(impl: ClaudeAnswerClassifier): AnswerFallback
 }
 
 @Module
