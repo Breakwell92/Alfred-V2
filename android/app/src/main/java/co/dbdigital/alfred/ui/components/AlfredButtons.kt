@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,6 +21,9 @@ import co.dbdigital.alfred.ui.theme.AlfredTheme
 
 private val ButtonShape = RoundedCornerShape(14.dp)
 
+/** Narrower than M3's 24dp sides, so two buttons fit side by side on a phone without wrapping. */
+private val ButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = AlfredTheme.colors
@@ -28,6 +32,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         modifier = modifier.defaultMinSize(minHeight = 44.dp),
         enabled = enabled,
         shape = ButtonShape,
+        contentPadding = ButtonPadding,
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.accent,
             contentColor = colors.onAccent,
@@ -47,6 +52,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         modifier = modifier.defaultMinSize(minHeight = 44.dp),
         enabled = enabled,
         shape = ButtonShape,
+        contentPadding = ButtonPadding,
         border = BorderStroke(1.dp, colors.outlineStrong),
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = colors.text,
