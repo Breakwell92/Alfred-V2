@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred overlay · Quick action</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #101511; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; padding: 72px 28px 0; display: flex; flex-direction: column; gap: 40px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 64px; font-weight: 500; color: #3A443B; letter-spacing: -0.03em">15:21</div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px">
+      <span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span>
+      <span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span><span style="aspect-ratio: 1; border-radius: 18px; background: #1E2620"></span>
+    </div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.3)"></div>
+
+  <div style="position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 10px">
+    <p style="margin: 0 8px; align-self: flex-end; max-width: 280px; padding: 10px 14px; border-radius: 18px 18px 6px 18px; background: rgba(26, 29, 26, 0.92); border: 1px solid #262A26; font-size: 14px; color: #C9D0C9">"Remind me at half eight to leave for the dentist"</p>
+
+    <section aria-label="Done" role="status" style="background: #121412; border: 1px solid {{accentLine}}; border-radius: 26px; padding: 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 -12px 40px rgba(0,0,0,0.5), 0 0 30px {{accentSoft}}">
+      <div style="display: flex; align-items: center; gap: 14px">
+        <span style="width: 48px; height: 48px; border-radius: 16px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/></svg></span>
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0">
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Reminder set</span>
+          <span style="font-size: 13px; color: #8E968E">Tomorrow · 08:30 · Leave for dentist</span>
+        </span>
+        <button style="min-height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid #2A2F2A; background: #1A1D1A; color: #F2F5F2; font: 600 14px Inter, sans-serif">Undo</button>
+      </div>
+      <div aria-hidden="true" style="height: 3px; border-radius: 2px; background: #1E221E; overflow: hidden">
+        <div style="width: 62%; height: 100%; background: {{accent}}"></div>
+      </div>
+    </section>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    return { accent: a, accentSoft: 'rgba(' + rgb + ',0.14)', accentLine: 'rgba(' + rgb + ',0.4)' };
+  }
+}
+</script>
+</body>
+</html>

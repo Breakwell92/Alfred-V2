@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred · DIY jobs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A0B0A; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+  <div style="padding: 24px 20px 190px; display: flex; flex-direction: column; gap: 18px">
+
+    <header style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">Lists</h1>
+      <button aria-label="New DIY job" style="width: 44px; height: 44px; border-radius: 22px; background: #151815; border: 1px solid #1E221E; color: #C9D0C9; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+
+    <nav aria-label="List type" style="display: flex; gap: 4px; padding: 4px; background: #121412; border: 1px solid #1E221E; border-radius: 16px">
+      <a href="Lists.dc.html" style="flex: 1; min-height: 40px; border-radius: 12px; color: #8E968E; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center">To-do</a>
+      <a href="DIY.dc.html" aria-current="page" style="flex: 1; min-height: 40px; border-radius: 12px; background: #222622; color: #F2F5F2; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">DIY</a>
+      <a href="#" style="flex: 1; min-height: 40px; border-radius: 12px; color: #8E968E; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center">Shopping</a>
+    </nav>
+
+    <p style="margin: 0; font-size: 13px; color: #8E968E">Pick jobs to get one combined list of materials and tools.</p>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <sc-for list="{{jobs}}" as="j" hint-placeholder-count="4">
+        <article style="display: flex; gap: 14px; align-items: flex-start; padding: 14px; border-radius: 20px; background: #121412; border: 1px solid {{j.border}}">
+          <button onClick="{{j.toggle}}" aria-label="{{j.selectLabel}}" aria-pressed="{{j.selected}}" style="width: 44px; height: 44px; margin: -10px 0 0 -10px; flex-shrink: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <span style="width: 22px; height: 22px; border-radius: 11px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: {{j.dotBg}}; border: {{j.dotBorder}}">
+              <sc-if value="{{j.selected}}" hint-placeholder-val="{{ false }}">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0A0B0A" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+              </sc-if>
+            </span>
+          </button>
+          <a href="DIY-Job.dc.html" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; color: #F2F5F2">
+            <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #8E968E">{{j.room}}</span>
+            <span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; line-height: 1.25">{{j.title}}</span>
+            <span style="display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: #B7BFB7">
+              <span>{{j.cost}}</span><span>{{j.time}}</span><span>{{j.mats}}</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px; color: #8E968E">{{j.skill}}
+                <span aria-hidden="true" style="display: inline-flex; gap: 2px">
+                  <span style="width: 4px; height: 10px; border-radius: 1px; background: {{j.s1}}"></span><span style="width: 4px; height: 10px; border-radius: 1px; background: {{j.s2}}"></span><span style="width: 4px; height: 10px; border-radius: 1px; background: {{j.s3}}"></span>
+                </span>
+              </span>
+            </span>
+          </a>
+        </article>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 12px; right: 12px; bottom: 96px; padding: 12px 12px 12px 18px; border-radius: 20px; background: #151815; border: 1px solid {{accentLine}}; display: flex; align-items: center; justify-content: space-between; gap: 12px; box-shadow: 0 -10px 30px rgba(0,0,0,0.6)">
+    <span style="display: flex; flex-direction: column; gap: 2px">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600">{{selCount}} jobs · {{itemCount}} items</span>
+      <span style="font-size: 12px; color: #8E968E">Est. {{costTotal}} · shared items counted once</span>
+    </span>
+    <button style="min-height: 44px; padding: 0 16px; border-radius: 14px; border: 0; background: {{accent}}; color: #0A0B0A; font: 600 14px Inter, sans-serif">Combined list</button>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #0D0F0D; border-top: 1px solid #1C201C; display: flex; align-items: flex-start; justify-content: space-around; padding: 10px 6px 0; box-sizing: border-box">
+    <a href="Main.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Lists.dc.html" aria-current="page" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: {{accent}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Lists</a>
+    <a href="Overlay.dc.html" aria-label="Talk to Alfred" style="width: 58px; height: 58px; margin-top: -24px; border-radius: 29px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 6px #0A0B0A, 0 0 24px {{accentLine}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></a>
+    <a href="People.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>People</a>
+    <a href="Memory.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>Memory</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: { j1: true, j2: true } };
+  }
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    const sel = (this.state && this.state.sel) || {};
+    const data = [
+      { id: 'j1', room: 'DOWNSTAIRS BATHROOM', title: 'Re-seal bath & replace tap', cost: 48, time: '~3 h', skill: 'Moderate', lvl: 2,
+        m: ['Sanitary silicone', 'Sealant remover', 'Caulking gun', 'Mixer tap', 'Fibre washers', 'PTFE tape'] },
+      { id: 'j2', room: 'DOWNSTAIRS BATHROOM', title: 'Re-grout shower wall', cost: 38, time: '~4 h', skill: 'Moderate', lvl: 2,
+        m: ['Grout', 'Grout rake', 'Grout float', 'Sanitary silicone', 'Caulking gun'] },
+      { id: 'j3', room: 'LANDING', title: 'Fit new loft hatch', cost: 95, time: '~5 h', skill: 'Tricky', lvl: 3,
+        m: ['Loft hatch kit', 'Timber 47×75', 'Wood screws', 'Architrave', 'Decorators caulk', 'Paint', 'Jigsaw'] },
+      { id: 'j4', room: 'GARAGE', title: 'Hang garage shelving', cost: 60, time: '~2 h', skill: 'Easy', lvl: 1,
+        m: ['Shelving brackets', 'Shelf boards', 'Wall plugs', 'Wood screws'] }
+    ];
+    const uniq = {}; let cost = 0; let count = 0;
+    const jobs = data.map((j) => {
+      const s = !!sel[j.id];
+      if (s) { count += 1; cost += j.cost; j.m.forEach((x) => { uniq[x] = 1; }); }
+      const on = a, off = '#2E342E';
+      return {
+        room: j.room, title: j.title, cost: '£' + j.cost, time: j.time, mats: j.m.length + ' items', skill: j.skill,
+        s1: on, s2: j.lvl >= 2 ? on : off, s3: j.lvl >= 3 ? on : off,
+        selected: s, selectLabel: (s ? 'Deselect ' : 'Select ') + j.title,
+        border: s ? 'rgba(' + rgb + ',0.45)' : '#1E221E',
+        dotBg: s ? a : 'transparent', dotBorder: s ? '0' : '1.75px solid #3A413A',
+        toggle: () => this.setState({ sel: Object.assign({}, sel, { [j.id]: !s }) })
+      };
+    });
+    return {
+      accent: a, accentSoft: 'rgba(' + rgb + ',0.12)', accentLine: 'rgba(' + rgb + ',0.32)',
+      jobs: jobs, selCount: count, itemCount: Object.keys(uniq).length, costTotal: '£' + cost
+    };
+  }
+}
+</script>
+</body>
+</html>

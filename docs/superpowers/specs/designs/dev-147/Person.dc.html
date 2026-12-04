@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred · Mum</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A0B0A; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+  <div style="padding: 16px 20px 104px; display: flex; flex-direction: column; gap: 18px">
+
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <a href="People.dc.html" style="min-height: 44px; margin-left: -6px; display: inline-flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; color: #C9D0C9">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>People</a>
+      <button aria-label="Edit person" style="width: 44px; height: 44px; border-radius: 22px; background: #151815; border: 1px solid #1E221E; color: #C9D0C9; display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 16px">
+      <span style="width: 64px; height: 64px; border-radius: 32px; background: #233423; color: #B9E6AE; display: flex; align-items: center; justify-content: center; font: 600 26px 'Space Grotesk', sans-serif">M</span>
+      <span style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Mum</h1>
+        <span style="font-size: 14px; color: #8E968E">Family · Mother</span>
+      </span>
+    </div>
+
+    <section aria-label="Birthday" style="padding: 16px; border-radius: 20px; background: #121412; border: 1px solid {{accentLine}}; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <span style="display: flex; flex-direction: column; gap: 3px">
+          <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: {{accent}}">BIRTHDAY</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Friday 11 December</span>
+        </span>
+        <span style="text-align: right; display: flex; flex-direction: column"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600; color: {{accent}}; line-height: 1">9</span><span style="font-size: 12px; color: #8E968E">days</span></span>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #1C201C; padding-top: 12px">
+        <span style="font-size: 13px; color: #C9D0C9">Remind me a week before</span>
+        <button role="switch" aria-checked="true" aria-label="Birthday reminder" style="width: 48px; height: 28px; border-radius: 14px; border: 0; padding: 3px; background: {{accent}}; display: flex; justify-content: flex-end">
+          <span style="width: 22px; height: 22px; border-radius: 11px; background: #0A0B0A"></span></button>
+      </div>
+    </section>
+
+    <section aria-label="Gift ideas" style="display: flex; flex-direction: column">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px">
+        <h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: #8E968E">GIFT IDEAS</h2>
+        <a href="#" style="font-size: 13px; font-weight: 500; color: {{accent}}">Ask for more</a>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 58px; border-bottom: 1px solid #161916">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px">Cast-iron casserole dish, sage</span><span style="font-size: 12px; color: #8E968E">She mentioned it · 3 Nov</span></span>
+        <span style="padding: 4px 10px; border-radius: 999px; background: {{accentSoft}}; color: {{accent}}; font-size: 12px; font-weight: 600">Top pick</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 58px; border-bottom: 1px solid #161916">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px">Kew Gardens membership</span><span style="font-size: 12px; color: #8E968E">Suggested by Alfred · loves gardening</span></span>
+        <span style="padding: 4px 10px; border-radius: 999px; background: #1A1D1A; color: #B7BFB7; font-size: 12px; font-weight: 500">Idea</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 58px; border-bottom: 1px solid #161916">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; color: #8E968E; text-decoration: line-through">Rose bush for the front garden</span><span style="font-size: 12px; color: #6F786F">Gave it last year</span></span>
+        <span style="padding: 4px 10px; border-radius: 999px; background: #1A1D1A; color: #7E877E; font-size: 12px; font-weight: 500">Done</span>
+      </div>
+    </section>
+
+    <section aria-label="Things to remember" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: #8E968E">THINGS TO REMEMBER</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <span style="padding: 8px 12px; border-radius: 12px; background: #121412; border: 1px solid #1E221E; font-size: 13px; color: #D6DCD6">Loves gardening, roses especially</span>
+        <span style="padding: 8px 12px; border-radius: 12px; background: #121412; border: 1px solid #1E221E; font-size: 13px; color: #D6DCD6">Tea, never coffee</span>
+        <span style="padding: 8px 12px; border-radius: 12px; background: #121412; border: 1px solid #1E221E; font-size: 13px; color: #D6DCD6">Cornwall trip in spring</span>
+        <span style="padding: 8px 12px; border-radius: 12px; background: #121412; border: 1px solid #1E221E; font-size: 13px; color: #D6DCD6">Birthday dinner at The Fox</span>
+        <a href="Memory.dc.html" style="padding: 8px 12px; border-radius: 12px; border: 1px dashed #2E342E; font-size: 13px; color: #8E968E">+8 more</a>
+      </div>
+    </section>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #0D0F0D; border-top: 1px solid #1C201C; display: flex; align-items: flex-start; justify-content: space-around; padding: 10px 6px 0; box-sizing: border-box">
+    <a href="Main.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Lists.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Lists</a>
+    <a href="Overlay.dc.html" aria-label="Talk to Alfred" style="width: 58px; height: 58px; margin-top: -24px; border-radius: 29px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 6px #0A0B0A, 0 0 24px {{accentLine}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></a>
+    <a href="People.dc.html" aria-current="page" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: {{accent}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>People</a>
+    <a href="Memory.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>Memory</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    return { accent: a, accentSoft: 'rgba(' + rgb + ',0.12)', accentLine: 'rgba(' + rgb + ',0.36)' };
+  }
+}
+</script>
+</body>
+</html>

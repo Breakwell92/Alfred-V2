@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred · DIY job</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A0B0A; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+  <div style="padding: 16px 20px 104px; display: flex; flex-direction: column; gap: 18px">
+
+    <a href="DIY.dc.html" style="align-self: flex-start; min-height: 44px; margin-left: -6px; display: inline-flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; color: #C9D0C9">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>DIY jobs</a>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: {{accent}}">DOWNSTAIRS BATHROOM</span>
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em">Re-seal bath &amp; replace tap</h1>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+      <div style="padding: 12px; border-radius: 16px; background: #121412; border: 1px solid #1E221E; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 12px; color: #8E968E">Cost</span><span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">£48</span></div>
+      <div style="padding: 12px; border-radius: 16px; background: #121412; border: 1px solid #1E221E; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 12px; color: #8E968E">Time</span><span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">~3 h</span></div>
+      <div style="padding: 12px; border-radius: 16px; background: #121412; border: 1px solid #1E221E; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 12px; color: #8E968E">Skill</span><span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Moderate</span></div>
+    </div>
+
+    <div role="tablist" aria-label="Job details" style="display: flex; gap: 22px; border-bottom: 1px solid #1C201C">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="min-height: 44px; padding: 0; border: 0; background: transparent; font: 600 15px Inter, sans-serif; color: {{t.color}}; box-shadow: inset 0 -2px 0 {{t.line}}; cursor: pointer">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{showSteps}}" hint-placeholder-val="{{ true }}">
+      <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+        <sc-for list="{{steps}}" as="s" hint-placeholder-count="5">
+          <li style="display: flex; gap: 14px; padding: 10px 0">
+            <span style="width: 28px; height: 28px; flex-shrink: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; font: 600 13px 'Space Grotesk', sans-serif; background: {{s.bg}}; color: {{s.fg}}; border: {{s.border}}; box-sizing: border-box">{{s.n}}</span>
+            <span style="display: flex; flex-direction: column; gap: 3px; padding-top: 4px">
+              <span style="font-size: 15px; font-weight: 500; color: {{s.titleColor}}">{{s.title}}</span>
+              <span style="font-size: 13px; line-height: 1.45; color: #8E968E">{{s.detail}}</span>
+            </span>
+          </li>
+        </sc-for>
+      </ol>
+    </sc-if>
+
+    <sc-if value="{{showMats}}" hint-placeholder-val="{{ false }}">
+      <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+        <sc-for list="{{mats}}" as="m" hint-placeholder-count="6">
+          <li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-bottom: 1px solid #161916">
+            <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px">{{m.name}}</span><span style="font-size: 12px; color: #8E968E">{{m.kind}}</span></span>
+            <span style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; color: #C9D0C9">{{m.price}}</span>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+
+    <sc-if value="{{showTips}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="padding: 16px; border-radius: 18px; background: {{accentSoft}}; border: 1px solid {{accentLine}}; display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: {{accent}}">ALFRED'S TIP</span>
+          <span style="font-size: 15px; line-height: 1.5">Fill the bath with water before you run the sealant. The gap opens to its widest, so the bead won't crack the first time someone gets in.</span>
+        </div>
+        <div style="padding: 16px; border-radius: 18px; background: #121412; border: 1px solid #1E221E; font-size: 14px; line-height: 1.5; color: #C9D0C9">Do the re-grout first if you're tackling both jobs. Grout dust will ruin fresh silicone.</div>
+      </div>
+    </sc-if>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #0D0F0D; border-top: 1px solid #1C201C; display: flex; align-items: flex-start; justify-content: space-around; padding: 10px 6px 0; box-sizing: border-box">
+    <a href="Main.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Lists.dc.html" aria-current="page" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: {{accent}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Lists</a>
+    <a href="Overlay.dc.html" aria-label="Talk to Alfred" style="width: 58px; height: 58px; margin-top: -24px; border-radius: 29px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 6px #0A0B0A, 0 0 24px {{accentLine}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></a>
+    <a href="People.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>People</a>
+    <a href="Memory.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>Memory</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'steps' };
+  }
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    const tab = (this.state && this.state.tab) || 'steps';
+    const tabs = [['steps', 'Steps'], ['mats', 'Materials'], ['tips', 'Tips']].map(([id, label]) => ({
+      label: label, on: tab === id, color: tab === id ? '#F2F5F2' : '#7E877E', line: tab === id ? a : 'transparent',
+      pick: () => this.setState({ tab: id })
+    }));
+    const raw = [
+      ['Isolate the water and drain the tap', 'Turn off the isolation valves under the bath and open the tap to empty the pipes.', true],
+      ['Strip the old sealant', 'Cut it out with a scraper, then use sealant remover on the residue. Let it dry fully.', true],
+      ['Swap the tap', 'New fibre washers on both feeds; wrap PTFE tape on the threads and tighten by hand plus a quarter turn.', false],
+      ['Run a fresh bead', 'Mask both edges, then run one continuous bead of sanitary silicone and smooth it with a wet finger.', false],
+      ['Leave it to cure', 'Peel the tape straight away, then give it 24 hours before anyone uses the bath.', false]
+    ];
+    const steps = raw.map((s, i) => ({
+      n: s[2] ? '✓' : String(i + 1), title: s[0], detail: s[1],
+      bg: s[2] ? 'rgba(' + rgb + ',0.14)' : 'transparent', fg: s[2] ? a : '#C9D0C9',
+      border: s[2] ? '0' : '1.5px solid #2E342E', titleColor: s[2] ? '#8E968E' : '#F2F5F2'
+    }));
+    const mats = [
+      { name: 'Sanitary silicone, white', kind: 'Material · 310 ml', price: '£9' },
+      { name: 'Sealant remover', kind: 'Material', price: '£7' },
+      { name: 'Mixer tap', kind: 'Material', price: '£24' },
+      { name: 'Fibre washers & PTFE tape', kind: 'Material', price: '£4' },
+      { name: 'Caulking gun', kind: 'Tool · you have one', price: '—' },
+      { name: 'Basin wrench', kind: 'Tool · borrow or buy', price: '£4' }
+    ];
+    return {
+      accent: a, accentSoft: 'rgba(' + rgb + ',0.12)', accentLine: 'rgba(' + rgb + ',0.32)',
+      tabs: tabs, steps: steps, mats: mats,
+      showSteps: tab === 'steps', showMats: tab === 'mats', showTips: tab === 'tips'
+    };
+  }
+}
+</script>
+</body>
+</html>
