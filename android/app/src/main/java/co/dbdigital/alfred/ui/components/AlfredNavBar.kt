@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,29 +56,38 @@ fun AlfredNavBar(
     val colors = AlfredTheme.colors
     val left = tabs.take(2)
     val right = tabs.drop(2).take(2)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(colors.navBackground)
-            .drawBehind {
-                drawLine(colors.hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
-            },
-    ) {
-        Row(
+    // The mic's ring rises 20dp above the bar. That space is reserved (transparent) at the top of this
+    // Box so the whole mic lies inside its parent's bounds and is fully tappable.
+    Box(Modifier.fillMaxWidth()) {
+        Column(
             Modifier
                 .fillMaxWidth()
-                .height(84.dp)
-                .padding(start = 6.dp, end = 6.dp, top = 10.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(top = MicRise)
+                .background(colors.navBackground)
+                .drawBehind {
+                    drawLine(colors.hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+                },
         ) {
-            left.forEach { NavItem(it, it.route == selectedRoute, onSelect) }
-            MicButton(onMic)
-            right.forEach { NavItem(it, it.route == selectedRoute, onSelect) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .padding(start = 6.dp, end = 6.dp, top = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceAround,
+            ) {
+                left.forEach { NavItem(it, it.route == selectedRoute, onSelect) }
+                Spacer(Modifier.size(MicOuter)) // slot for the mic, which is drawn in the overlay below
+                right.forEach { NavItem(it, it.route == selectedRoute, onSelect) }
+            }
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
-        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        MicButton(onMic, Modifier.align(Alignment.TopCenter))
     }
 }
+
+private val MicOuter = 70.dp
+private val MicRise = 20.dp
 
 @Composable
 private fun NavItem(tab: NavTab, selected: Boolean, onSelect: (String) -> Unit) {
@@ -108,13 +116,12 @@ private fun NavItem(tab: NavTab, selected: Boolean, onSelect: (String) -> Unit) 
 }
 
 @Composable
-private fun MicButton(onMic: () -> Unit) {
+private fun MicButton(onMic: () -> Unit, modifier: Modifier = Modifier) {
     val colors = AlfredTheme.colors
     // 58dp circle plus a 6dp background-colour ring (70dp outer), raised so the circle sits 24dp above the bar's content.
     Box(
-        Modifier
-            .offset(y = (-30).dp)
-            .size(70.dp)
+        modifier
+            .size(MicOuter)
             .shadow(24.dp, CircleShape, ambientColor = colors.accentLine, spotColor = colors.accentLine)
             .background(colors.background, CircleShape)
             .padding(6.dp)
