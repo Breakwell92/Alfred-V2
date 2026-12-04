@@ -22,7 +22,7 @@ import javax.inject.Inject
 const val NO_REMINDERS_MESSAGE = "No reminders. Ask Alfred to remind you of something."
 
 /**
- * [whenLabel] is when it next fires in London time ("Fri 4 Dec · 15:55"), or blank if it can't be shown;
+ * [whenLabel] is when it next fires in London time ("Fri 4 Dec · 15:55"),;
  * [repeatLabel] is the repeat word ("weekly"), or null for a one-off.
  */
 data class ReminderRow(
@@ -78,5 +78,5 @@ class RemindersViewModel(
     }
 
     private fun ReminderEntity.toRow(overdue: Boolean) =
-        ReminderRow(id, text, runCatching { whenLabel(fireAt) }.getOrDefault(""), repeatLabel(repeat), overdue)
+        ReminderRow(id, text, whenLabel(fireAt), repeatLabel(repeat), overdue)
 }

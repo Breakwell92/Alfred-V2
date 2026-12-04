@@ -93,6 +93,15 @@ class RemindersViewModelTest {
         assertEquals("weekly", rows.getValue("C").repeatLabel)
     }
 
+    @Test fun oneOff_hasNoRepeatSuffix() {
+        seed(reminder("A", "call mum", "2026-12-03T16:00", repeat = "none"))
+
+        val row = await { vm().rows.first { it.size == 1 } }.single()
+
+        assertNull(row.repeatLabel)
+        assertEquals("Thu 3 Dec · 16:00", listOfNotNull(row.whenLabel, row.repeatLabel).joinToString(" · "))
+    }
+
     @Test fun emptyMessage() {
         assertEquals("No reminders. Ask Alfred to remind you of something.", NO_REMINDERS_MESSAGE)
     }

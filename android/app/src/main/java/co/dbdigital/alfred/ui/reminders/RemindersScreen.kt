@@ -52,7 +52,7 @@ fun RemindersScreen(onBack: () -> Unit, vm: RemindersViewModel = hiltViewModel()
             .padding(horizontal = 20.dp),
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = 44.dp)
+            Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                 .clickable(role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = "Back" },
             verticalAlignment = Alignment.CenterVertically,
@@ -96,7 +96,7 @@ fun RemindersScreen(onBack: () -> Unit, vm: RemindersViewModel = hiltViewModel()
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(row.text, style = MaterialTheme.typography.bodyLarge, color = colors.text)
-                            val detail = listOfNotNull(row.whenLabel.takeIf { it.isNotBlank() }, row.repeatLabel)
+                            val detail = listOfNotNull(row.whenLabel, row.repeatLabel)
                                 .joinToString(" · ")
                             if (detail.isNotEmpty()) {
                                 Text(
