@@ -8,7 +8,6 @@ import co.dbdigital.alfred.lists.serverPerson
 import co.dbdigital.alfred.memory.MemoryRepository
 import co.dbdigital.alfred.people.PeopleRepository
 import co.dbdigital.alfred.ui.memory.humaniseKey as humanise
-import co.dbdigital.alfred.ui.memory.updatedLabel as updatedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -27,8 +26,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -76,15 +73,6 @@ class MemoryViewModelTest {
         assertEquals("Coffee", humanise("coffee"))
     }
 
-    @Test fun updatedLabelFormats() {
-        val zone = ZoneId.of("Europe/London")
-        val at = ZonedDateTime.of(2026, 12, 3, 9, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val sameDay = ZonedDateTime.of(2026, 12, 3, 23, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val later = ZonedDateTime.of(2026, 12, 5, 9, 0, 0, 0, zone).toInstant().toEpochMilli()
-        assertEquals("Updated today", updatedText(at, sameDay, zone))
-        assertEquals("Updated 3 Dec", updatedText(at, later, zone))
-    }
-
     @Test fun searchMatchesKeyAndValue() {
         seed()
         val vm = vm()
@@ -100,10 +88,10 @@ class MemoryViewModelTest {
         assertEquals(listOf("F1"), await { vm.state.first { it.rows.size == 1 && it.rows[0].fact.id == "F1" } }.rows.map { it.fact.id })
     }
 
-    @Test fun extractedOnlyFilter() {
+    @Test fun extractedFilter() {
         seed()
         val vm = vm()
-        vm.setExtractedOnly(true)
+        vm.setFilter(FactFilter.EXTRACTED)
         val rows = await { vm.state.first { it.loaded && it.rows.size == 2 } }.rows
         assertTrue(rows.all { it.fact.source == "extracted" })
         assertEquals("Kate", rows.first { it.fact.id == "F2" }.personName)

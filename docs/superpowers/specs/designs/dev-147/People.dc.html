@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred · People</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+input::placeholder{color:#7E877E}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A0B0A; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+  <div style="padding: 24px 20px 104px; display: flex; flex-direction: column; gap: 20px">
+
+    <header style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">People</h1>
+      <button aria-label="Add person" style="width: 44px; height: 44px; border-radius: 22px; background: #151815; border: 1px solid #1E221E; color: #C9D0C9; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+
+    <label style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 16px; background: #121412; border: 1px solid #1E221E; color: #7E877E">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search people</span>
+      <input type="search" placeholder="Search people" style="flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: #F2F5F2; font: 400 15px Inter, sans-serif">
+    </label>
+
+    <section aria-label="Coming up" style="display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: #8E968E">COMING UP</h2>
+      <div style="display: flex; gap: 10px; margin-right: -20px; overflow: hidden">
+        <a href="Person.dc.html" style="width: 148px; flex-shrink: 0; padding: 14px; border-radius: 20px; background: #121412; border: 1px solid {{accentLine}}; display: flex; flex-direction: column; gap: 12px; color: #F2F5F2">
+          <span style="display: flex; align-items: center; justify-content: space-between">
+            <span style="width: 40px; height: 40px; border-radius: 20px; background: #233423; color: #B9E6AE; display: flex; align-items: center; justify-content: center; font: 600 16px 'Space Grotesk', sans-serif">M</span>
+            <span style="padding: 4px 8px; border-radius: 999px; background: {{accent}}; color: #0A0B0A; font-size: 12px; font-weight: 600">9 days</span>
+          </span>
+          <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Mum</span><span style="font-size: 12px; color: #8E968E">Birthday · Fri 11 Dec</span></span>
+        </a>
+        <a href="#" style="width: 148px; flex-shrink: 0; padding: 14px; border-radius: 20px; background: #121412; border: 1px solid #1E221E; display: flex; flex-direction: column; gap: 12px; color: #F2F5F2">
+          <span style="display: flex; align-items: center; justify-content: space-between">
+            <span style="width: 40px; height: 40px; border-radius: 20px; background: #232A34; color: #AFC4E6; display: flex; align-items: center; justify-content: center; font: 600 16px 'Space Grotesk', sans-serif">J</span>
+            <span style="padding: 4px 8px; border-radius: 999px; background: #1E221E; color: #C9D0C9; font-size: 12px; font-weight: 600">31 days</span>
+          </span>
+          <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Jake</span><span style="font-size: 12px; color: #8E968E">Birthday · Sat 2 Jan</span></span>
+        </a>
+        <a href="#" style="width: 148px; flex-shrink: 0; padding: 14px; border-radius: 20px; background: #121412; border: 1px solid #1E221E; display: flex; flex-direction: column; gap: 12px; color: #F2F5F2">
+          <span style="display: flex; align-items: center; justify-content: space-between">
+            <span style="width: 40px; height: 40px; border-radius: 20px; background: #34292A; color: #E6B4AF; display: flex; align-items: center; justify-content: center; font: 600 16px 'Space Grotesk', sans-serif">N</span>
+            <span style="padding: 4px 8px; border-radius: 999px; background: #1E221E; color: #C9D0C9; font-size: 12px; font-weight: 600">47 days</span>
+          </span>
+          <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Nan</span><span style="font-size: 12px; color: #8E968E">Birthday · Mon 18 Jan</span></span>
+        </a>
+      </div>
+    </section>
+
+    <section aria-label="Everyone" style="display: flex; flex-direction: column">
+      <h2 style="margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: #8E968E">FAMILY &amp; FRIENDS</h2>
+      <sc-for list="{{people}}" as="p" hint-placeholder-count="6">
+        <a href="{{p.href}}" style="display: flex; align-items: center; gap: 14px; min-height: 60px; border-bottom: 1px solid #161916; color: #F2F5F2">
+          <span style="width: 40px; height: 40px; flex-shrink: 0; border-radius: 20px; background: {{p.bg}}; color: {{p.fg}}; display: flex; align-items: center; justify-content: center; font: 600 15px 'Space Grotesk', sans-serif">{{p.initial}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 15px; font-weight: 500">{{p.name}}</span>
+            <span style="font-size: 12px; color: #8E968E">{{p.sub}}</span>
+          </span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A524A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </a>
+      </sc-for>
+    </section>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #0D0F0D; border-top: 1px solid #1C201C; display: flex; align-items: flex-start; justify-content: space-around; padding: 10px 6px 0; box-sizing: border-box">
+    <a href="Main.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Lists.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Lists</a>
+    <a href="Overlay.dc.html" aria-label="Talk to Alfred" style="width: 58px; height: 58px; margin-top: -24px; border-radius: 29px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 6px #0A0B0A, 0 0 24px {{accentLine}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></a>
+    <a href="People.dc.html" aria-current="page" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: {{accent}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>People</a>
+    <a href="Memory.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>Memory</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    const tones = [['#233423', '#B9E6AE'], ['#232A34', '#AFC4E6'], ['#34292A', '#E6B4AF'], ['#2F2A1F', '#E6D2A2'], ['#2B2434', '#CDB4E6']];
+    const raw = [
+      ['Mum', 'Mother · 12 facts · 3 gift ideas', 'Person.dc.html'],
+      ['Dad', 'Father · 9 facts · 1 gift idea', '#'],
+      ['Jake', 'Brother · 7 facts', '#'],
+      ['Nan', 'Grandmother · 5 facts', '#'],
+      ['Ellie', "Jake's partner · 4 facts", '#'],
+      ['Tom', 'Friend · 6 facts · 2 gift ideas', '#']
+    ];
+    const people = raw.map((p, i) => ({ name: p[0], sub: p[1], href: p[2], initial: p[0][0], bg: tones[i % 5][0], fg: tones[i % 5][1] }));
+    return { accent: a, accentSoft: 'rgba(' + rgb + ',0.12)', accentLine: 'rgba(' + rgb + ',0.4)', people: people };
+  }
+}
+</script>
+</body>
+</html>

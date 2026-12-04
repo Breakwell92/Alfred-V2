@@ -3,6 +3,7 @@ package co.dbdigital.alfred.ui.people
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import co.dbdigital.alfred.lists.SyncTestEnv
+import co.dbdigital.alfred.memory.MemoryRepository
 import co.dbdigital.alfred.people.PeopleRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -33,11 +34,13 @@ class PeopleViewModelTest {
 
     private lateinit var env: SyncTestEnv
     private lateinit var repo: PeopleRepository
+    private lateinit var memory: MemoryRepository
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         env = SyncTestEnv(tmp)
         repo = PeopleRepository(env.db.peopleDao(), env.engine, clock = { env.now })
+        memory = MemoryRepository(env.db.factsDao(), env.db.peopleDao(), env.engine, clock = { env.now })
     }
 
     @After fun tearDown() {
@@ -107,7 +110,7 @@ class PeopleViewModelTest {
     @Test fun detailSaveKeepsBirthdayRulesAndReportsNameClash() {
         await { repo.addPerson("Kate", null, null) }
         val ann = (await { repo.addPerson("Ann", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
-        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to ann.id)), repo)
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to ann.id)), repo, memory)
         val base = PersonEdit.from(await { vm.state.first { it.person != null } }.person!!)
 
         vm.save(base.copy(name = "Kate"))
@@ -127,7 +130,7 @@ class PeopleViewModelTest {
 
     @Test fun boughtGiftIdeasListAfterUnbought() {
         val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
-        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo, memory)
 
         vm.addGiftIdea("scarf")
         vm.addGiftIdea("book")
@@ -156,7 +159,7 @@ class PeopleViewModelTest {
 
     @Test fun saveWithBadYearShowsMessage() {
         val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
-        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo, memory)
         val base = await { vm.baseline.first { it != null } }!!
 
         vm.save(base.copy(month = 3, day = 14, year = "19"))
@@ -172,7 +175,7 @@ class PeopleViewModelTest {
 
     @Test fun draftSurvivesPersonRowChange() {
         val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
-        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo, memory)
         val base = await { vm.draft.first { it != null } }!!
 
         vm.edit(base.copy(name = "Katie"))
@@ -186,7 +189,7 @@ class PeopleViewModelTest {
 
     @Test fun untouchedDraftFollowsRowChange() {
         val kate = (await { repo.addPerson("Kate", null, null) } as co.dbdigital.alfred.people.AddResult.Added).person
-        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo)
+        val vm = PersonDetailViewModel(SavedStateHandle(mapOf("id" to kate.id)), repo, memory)
         await { vm.draft.first { it != null } }
 
         await { repo.updatePerson(kate.id, notes = "likes tea") }

@@ -24,6 +24,13 @@ data class SetupStatus(
     val complete: Boolean
         get() = micGranted && calendarGranted && apiKeySet && isDefaultAssistant != false && serverConfigured &&
             notificationsGranted && exactAlarmsAllowed && textsGranted
+
+    /** How many steps are still to do, counted the same way as [complete]. */
+    val stepsLeft: Int
+        get() = listOf(
+            micGranted, calendarGranted, apiKeySet, isDefaultAssistant != false, serverConfigured,
+            notificationsGranted, exactAlarmsAllowed, textsGranted,
+        ).count { !it }
 }
 
 /** What the Texts row asks for: reading and sending texts, and contacts to name and find people. */

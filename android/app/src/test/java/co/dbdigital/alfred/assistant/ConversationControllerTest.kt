@@ -821,4 +821,157 @@ class ConversationControllerTest {
         // Opening listen, the "yes", then the follow-up: the tap didn't relaunch the conversation.
         assertEquals(3, input.listenCalls)
     }
+
+    // --- Mic level (the overlay's waveform) ---
+
+    /** Emits [before] then, every 100ms, a fresh level forever: a mic that hears only room noise. */
+    private fun levelsForever(vararg before: SpeechEvent): Flow<SpeechEvent> = flow {
+        before.forEach { emit(it) }
+        while (true) {
+            emit(SpeechEvent.Level(1f))
+            delay(100)
+        }
+    }
+
+    @Test
+    fun levelBetweenPartialsChangesOnlyTheLevel() = runTest {
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> = flow {
+                emit(SpeechEvent.Partial("what"))
+                emit(SpeechEvent.Level(4f))
+                awaitCancellation()
+            }
+            override fun stop() = Unit
+        }
+        val c = controller(input, FakeSpeechOutput(), FakeLlmProvider())
+
+        c.start()
+        runCurrent()
+        assertEquals(OverlayState.Listening("what"), c.ui.value.state)
+        assertEquals(emptyList<Pair<Role, String>>(), c.ui.value.transcript)
+        assertEquals(0.5f, c.ui.value.level, 0.0001f)
+    }
+
+    @Test
+    fun levelsAmongPartialsDoNotChangeTheTurn() = runTest {
+        val input = FakeSpeechInput(
+            listOf(
+                SpeechEvent.Level(2f),
+                SpeechEvent.Partial("what"),
+                SpeechEvent.Level(8f),
+                SpeechEvent.Final("what time is it"),
+            ),
+        )
+        val output = FakeSpeechOutput()
+        val provider = FakeLlmProvider(text("It's nine."))
+        val c = controller(input, output, provider)
+
+        c.start()
+        runCurrent()
+        assertEquals(listOf("It's nine."), output.spoken)
+        assertEquals(listOf(Role.USER to "what time is it", Role.ASSISTANT to "It's nine."), c.ui.value.transcript)
+        assertEquals(OverlayState.Listening(""), c.ui.value.state)
+        assertEquals(0f, c.ui.value.level, 0f)
+    }
+
+    @Test
+    fun levelsAloneDoNotKeepTheFollowUpOpen() = runTest {
+        var calls = 0
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> =
+                if (calls++ == 0) flow { emit(SpeechEvent.Final("hi")) } else levelsForever()
+            override fun stop() = Unit
+        }
+        val c = controller(input, FakeSpeechOutput(), FakeLlmProvider(text("Hello.")))
+        val closes = countCloses(c)
+
+        c.start()
+        advanceTimeBy(5_999)
+        runCurrent()
+        assertEquals(0, closes())
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(OverlayState.Done, c.ui.value.state)
+        assertEquals(1, closes())
+    }
+
+    @Test
+    fun levelsAloneDoNotAnswerAReadBack() = runTest {
+        var calls = 0
+        val input = object : SpeechInput {
+            override fun listen(): Flow<SpeechEvent> =
+                if (calls++ == 0) flow { emit(SpeechEvent.Final("text Kate hi")) } else levelsForever()
+            override fun stop() = Unit
+        }
+        val output = FakeSpeechOutput()
+        val source = SendSource(draft)
+        val provider = FakeLlmProvider(sendCall(), text("Okay."))
+        val c = confirmingController(input, output, provider, source)
+
+        c.start()
+        runCurrent()
+        assertEquals(listOf(draft.readBack), output.spoken)
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertEquals(listOf(draft.readBack), output.spoken)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?"), output.spoken)
+        advanceTimeBy(8_001)
+        runCurrent()
+        assertEquals(listOf(draft.readBack, "Sorry, should I send it?", "I haven't sent it.", "Okay."), output.spoken)
+        assertTrue(source.calls.isEmpty())
+        assertEquals("Not sent: no clear answer.", provider.toolResult().content)
+    }
+
+    // --- The overlay's mic retries after an error ---
+
+    @Test
+    fun tapOnErrorListensAgainInsteadOfClosing() = runTest {
+        val input = FakeSpeechInput(
+            listOf(SpeechEvent.Error(SpeechErrorKind.NETWORK)),
+            listOf(SpeechEvent.Final("hi")),
+        )
+        val output = FakeSpeechOutput()
+        val c = controller(input, output, FakeLlmProvider(text("Hello.")))
+        val closes = countCloses(c)
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Error)
+        c.onCardTapped()
+        runCurrent()
+        // The failed listen, the retry, then the follow-up after "Hello.".
+        assertEquals(3, input.listenCalls)
+        assertEquals(listOf("I can't hear you without a connection.", "Hello."), output.spoken)
+        assertEquals(0, closes())
+    }
+
+    @Test
+    fun retryAfterLlmFailureDropsTheFailedQuestion() = runTest {
+        val input = FakeSpeechInput(
+            listOf(SpeechEvent.Final("first try")),
+            listOf(SpeechEvent.Final("second try")),
+        )
+        val seen = mutableListOf<List<Message>>()
+        var calls = 0
+        val provider = object : LlmProvider {
+            override suspend fun complete(conversation: Conversation): LlmReply {
+                seen.add(conversation.messages)
+                if (calls++ == 0) throw LlmError.Network
+                return text("Done.")
+            }
+        }
+        val c = controller(input, FakeSpeechOutput(), provider)
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Error)
+        c.onCardTapped()
+        runCurrent()
+
+        val retried = seen[1]
+        assertEquals(listOf("second try"), retried.map { it.text() })
+        assertEquals(listOf(Role.USER), retried.map { it.role })
+    }
 }

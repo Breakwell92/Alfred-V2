@@ -58,6 +58,8 @@ class AndroidCalendarGateway @Inject constructor(
             CalendarContract.Instances.END,
             CalendarContract.Instances.EVENT_LOCATION,
             CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.DESCRIPTION,
         )
         val out = mutableListOf<EventInstance>()
         context.contentResolver.query(
@@ -70,10 +72,12 @@ class AndroidCalendarGateway @Inject constructor(
                 val begin = c.getLong(1)
                 val end = c.getLong(2)
                 out += EventInstance(
+                    id = c.getLong(5),
                     title = c.getString(0)?.takeIf { it.isNotBlank() } ?: "(no title)",
                     start = toZoned(begin, allDay, zone),
                     end = toZoned(end, allDay, zone),
                     location = c.getString(3),
+                    description = c.getString(6),
                     allDay = allDay,
                 )
             }

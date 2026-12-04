@@ -12,10 +12,12 @@ data class CalendarInfo(
 )
 
 data class EventInstance(
+    val id: Long,
     val title: String,
     val start: ZonedDateTime,
     val end: ZonedDateTime,
     val location: String?,
+    val description: String?,
     val allDay: Boolean,
 )
 
