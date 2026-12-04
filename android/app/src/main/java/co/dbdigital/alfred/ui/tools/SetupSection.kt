@@ -11,15 +11,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -27,19 +23,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import co.dbdigital.alfred.ui.components.AlfredListRow
+import co.dbdigital.alfred.ui.components.PrimaryButton
 import co.dbdigital.alfred.ui.home.SetupStatus
 import co.dbdigital.alfred.ui.home.TEXTS_PERMISSIONS
 import co.dbdigital.alfred.ui.home.readExactAlarmsAllowed
 import co.dbdigital.alfred.ui.home.readIsDefaultAssistant
 import co.dbdigital.alfred.ui.home.readNotificationsGranted
 import co.dbdigital.alfred.ui.home.shouldAutoAskNotifications
+import co.dbdigital.alfred.ui.theme.AlfredTheme
 
 private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
@@ -145,7 +142,7 @@ fun AutoAskNotifications(setup: DeviceSetupState) {
 
 /** The setup checklist: each step with a done tick or the button that does it. */
 @Composable
-fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onOpenSettings: () -> Unit) {
+fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onAddApiKey: () -> Unit, onAddServer: () -> Unit) {
     val context = LocalContext.current
     val setup = rememberDeviceSetupState()
 
@@ -164,7 +161,7 @@ fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onOpenSettings: 
 
     val status = setup.status(apiKeySet, serverConfigured)
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column {
         SetupRow("Microphone", "So Alfred can hear you.", status.micGranted, "Allow microphone") {
             if (permanentlyDenied(Manifest.permission.RECORD_AUDIO)) context.openAppDetails()
             else {
@@ -179,13 +176,13 @@ fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onOpenSettings: 
                 calendarLauncher.launch(CALENDAR_PERMISSIONS)
             }
         }
-        SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onOpenSettings)
+        SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onAddApiKey)
         SetupRow(
             "Default assistant",
             when (status.isDefaultAssistant) {
                 true -> "Alfred is your digital assistant."
                 false -> "Make Alfred answer the side key."
-                null -> "Check in Settings that Alfred is your digital assistant."
+                null -> "Check in Android settings that Alfred is your digital assistant."
             },
             status.isDefaultAssistant == true,
             "Set as digital assistant",
@@ -195,7 +192,7 @@ fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onOpenSettings: 
             "So Alfred can keep your lists.",
             status.serverConfigured,
             "Add server",
-            onOpenSettings,
+            onAddServer,
         )
 
         SetupRow(
@@ -233,30 +230,26 @@ fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onOpenSettings: 
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Side key on Samsung", style = MaterialTheme.typography.titleSmall)
-                Text("Settings → Advanced features → Side button → Press and hold → Digital assistant")
-            }
-        }
+        AlfredListRow(
+            title = "Side key on Samsung",
+            subtitle = "Settings → Advanced features → Side button → Press and hold → Digital assistant",
+        )
     }
 }
 
 @Composable
 private fun SetupRow(title: String, detail: String, done: Boolean, actionLabel: String, onAction: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(detail, style = MaterialTheme.typography.bodySmall)
-            }
-            if (done) Text("✓", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-            else Button(onClick = onAction) { Text(actionLabel) }
-        }
+    val colors = AlfredTheme.colors
+    Column {
+        AlfredListRow(
+            title = title,
+            subtitle = detail,
+            trailing = {
+                if (done) Icon(Icons.Outlined.Check, contentDescription = "Done", tint = colors.accent)
+                else PrimaryButton(actionLabel, onClick = onAction)
+            },
+        )
+        HorizontalDivider(color = colors.hairline)
     }
 }
 

@@ -49,7 +49,7 @@ import co.dbdigital.alfred.reminders.ReminderNotifier
 import co.dbdigital.alfred.ui.people.PeopleScreen
 import co.dbdigital.alfred.ui.people.PersonDetailScreen
 import co.dbdigital.alfred.ui.reminders.RemindersScreen
-import co.dbdigital.alfred.ui.settings.SettingsScreen
+import co.dbdigital.alfred.ui.tools.ToolsScreen
 import co.dbdigital.alfred.ui.theme.AlfredTheme
 import co.dbdigital.alfred.ui.theme.DarkAlfredColors
 import dagger.hilt.android.AndroidEntryPoint
@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                                 "person/{id}",
                                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
                             ) { PersonDetailScreen(onBack = { nav.popBackStack() }) }
-                            composable("tools") { SettingsScreen(onBack = { nav.popBackStack() }) }
+                            composable("tools") { ToolsScreen(onBack = { nav.popBackStack() }) }
                         }
                     }
                 }
