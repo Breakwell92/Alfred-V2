@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import co.dbdigital.alfred.lists.FactEntity
 import co.dbdigital.alfred.memory.MemoryRepository
 import co.dbdigital.alfred.people.PeopleRepository
-import co.dbdigital.alfred.ui.people.monthName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,6 +14,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 
 const val NO_FACTS_MESSAGE = "Alfred hasn't remembered anything yet."
@@ -23,11 +24,32 @@ const val NO_FACTS_MESSAGE = "Alfred hasn't remembered anything yet."
 fun humaniseKey(key: String): String =
     key.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }
 
-/** "Updated today" for the same day as [now], otherwise "Updated 3 Dec", in [zone]. */
-fun updatedLabel(updatedAt: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val then = Instant.ofEpochMilli(updatedAt).atZone(zone).toLocalDate()
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    return if (then == today) "Updated today" else "Updated ${then.dayOfMonth} ${monthName(then.monthValue)}"
+enum class FactFilter { ALL, SAID, EXTRACTED }
+
+/** Facts matching [filter] (SAID is anything not extracted) and [query] on key or value, ignoring case. */
+fun filterFacts(facts: List<FactEntity>, filter: FactFilter, query: String): List<FactEntity> {
+    val q = query.trim()
+    return facts.filter { fact ->
+        val sourceOk = when (filter) {
+            FactFilter.ALL -> true
+            FactFilter.SAID -> fact.source != "extracted"
+            FactFilter.EXTRACTED -> fact.source == "extracted"
+        }
+        sourceOk && (
+            q.isEmpty() ||
+                fact.key.contains(q, ignoreCase = true) ||
+                humaniseKey(fact.key).contains(q, ignoreCase = true) ||
+                fact.value.contains(q, ignoreCase = true)
+            )
+    }
+}
+
+private val SUBTITLE_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+
+/** "Extracted · 3 Nov" or "Said · 3 Nov", from the fact's last update in [zone]. */
+fun factSubtitle(fact: FactEntity, zone: ZoneId): String {
+    val source = if (fact.source == "extracted") "Extracted" else "Said"
+    return "$source · ${SUBTITLE_DATE.format(Instant.ofEpochMilli(fact.updatedAt).atZone(zone))}"
 }
 
 fun forgottenMessage(key: String) = "Forgotten ${humaniseKey(key)}."
@@ -50,8 +72,8 @@ class MemoryViewModel @Inject constructor(
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
 
-    private val _extractedOnly = MutableStateFlow(false)
-    val extractedOnly: StateFlow<Boolean> = _extractedOnly
+    private val _filter = MutableStateFlow(FactFilter.ALL)
+    val filter: StateFlow<FactFilter> = _filter
 
     private val _editing = MutableStateFlow<FactEntity?>(null)
 
@@ -62,15 +84,11 @@ class MemoryViewModel @Inject constructor(
     val message: StateFlow<String?> = _message
 
     val state: StateFlow<MemoryState> = combine(
-        memory.facts(), people.people(), _query, _extractedOnly,
-    ) { facts, persons, query, extractedOnly ->
+        memory.facts(), people.people(), _query, _filter,
+    ) { facts, persons, query, filter ->
         val names = persons.associate { it.id to it.name }
-        val q = query.trim()
-        val rows = facts.asSequence()
-            .filter { !extractedOnly || it.source == "extracted" }
+        val rows = filterFacts(facts, filter, query)
             .map { FactRow(it, humaniseKey(it.key), it.personId?.let(names::get)) }
-            .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.fact.value.contains(q, ignoreCase = true) }
-            .toList()
         MemoryState(loaded = true, rows = rows, hasFacts = facts.isNotEmpty())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MemoryState())
 
@@ -78,8 +96,8 @@ class MemoryViewModel @Inject constructor(
         _query.value = query
     }
 
-    fun setExtractedOnly(on: Boolean) {
-        _extractedOnly.value = on
+    fun setFilter(filter: FactFilter) {
+        _filter.value = filter
     }
 
     fun startEdit(fact: FactEntity) {

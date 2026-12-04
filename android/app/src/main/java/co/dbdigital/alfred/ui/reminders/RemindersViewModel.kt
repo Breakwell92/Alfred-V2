@@ -21,7 +21,10 @@ import javax.inject.Inject
 
 const val NO_REMINDERS_MESSAGE = "No reminders. Ask Alfred to remind you of something."
 
-/** [whenLabel] is when it next fires in London time; [repeatLabel] is null for a one-off. */
+/**
+ * [whenLabel] is when it next fires in London time ("Fri 4 Dec · 15:55"), or blank if it can't be shown;
+ * [repeatLabel] is the repeat word ("weekly"), or null for a one-off.
+ */
 data class ReminderRow(
     val id: String,
     val text: String,
@@ -30,28 +33,13 @@ data class ReminderRow(
     val overdue: Boolean,
 )
 
-private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
-private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val WHEN_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.ENGLISH)
 
-/** "Today 09:00", "Tomorrow 16:00" or "Sat 14 Mar 09:00", in London time. */
-fun whenLabel(fireAt: Long, now: Instant): String {
-    val at = Instant.ofEpochMilli(fireAt).atZone(ALFRED_ZONE)
-    val today = now.atZone(ALFRED_ZONE).toLocalDate()
-    val day = when (at.toLocalDate()) {
-        today -> "Today"
-        today.plusDays(1) -> "Tomorrow"
-        else -> DAY_FORMAT.format(at)
-    }
-    return "$day ${TIME_FORMAT.format(at)}"
-}
+/** "Fri 4 Dec · 15:55" in London time, 24-hour. */
+fun whenLabel(fireAt: Long): String = WHEN_FORMAT.format(Instant.ofEpochMilli(fireAt).atZone(ALFRED_ZONE))
 
-fun repeatLabel(repeat: String): String? = when (repeat) {
-    "daily" -> "Daily"
-    "weekly" -> "Weekly"
-    "monthly" -> "Monthly"
-    "yearly" -> "Yearly"
-    else -> null
-}
+/** The repeat word the reminder holds ("weekly"), or null for a one-off. */
+fun repeatLabel(repeat: String): String? = repeat.trim().takeIf { it.isNotEmpty() && it != "none" }
 
 @HiltViewModel
 class RemindersViewModel(
@@ -65,7 +53,7 @@ class RemindersViewModel(
         .map { list ->
             val now = clock()
             val (overdue, upcoming) = list.partition { it.fireAt <= now.toEpochMilli() }
-            overdue.map { it.toRow(now, overdue = true) } + upcoming.map { it.toRow(now, overdue = false) }
+            overdue.map { it.toRow(overdue = true) } + upcoming.map { it.toRow(overdue = false) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -89,6 +77,6 @@ class RemindersViewModel(
         viewModelScope.launch { repo.cancel(id) }
     }
 
-    private fun ReminderEntity.toRow(now: Instant, overdue: Boolean) =
-        ReminderRow(id, text, whenLabel(fireAt, now), repeatLabel(repeat), overdue)
+    private fun ReminderEntity.toRow(overdue: Boolean) =
+        ReminderRow(id, text, runCatching { whenLabel(fireAt) }.getOrDefault(""), repeatLabel(repeat), overdue)
 }
