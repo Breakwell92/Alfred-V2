@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,13 +33,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** The Reminders tab: tap to finish (or skip a repeating one), swipe to cancel. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemindersScreen(vm: RemindersViewModel = hiltViewModel()) {
+fun RemindersScreen(onBack: () -> Unit, vm: RemindersViewModel = hiltViewModel()) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     Column(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp),
     ) {
+        TextButton(onClick = onBack) { Text("Back") }
         Text("Reminders", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 8.dp))
         if (rows.isEmpty()) Text(NO_REMINDERS_MESSAGE, style = MaterialTheme.typography.bodyMedium)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
