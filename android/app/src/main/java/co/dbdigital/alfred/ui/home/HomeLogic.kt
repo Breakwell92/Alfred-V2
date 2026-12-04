@@ -1,5 +1,6 @@
 package co.dbdigital.alfred.ui.home
 
+import co.dbdigital.alfred.tools.local.calendar.EventInstance
 import co.dbdigital.alfred.lists.PersonEntity
 import co.dbdigital.alfred.reminders.nextBirthday
 import java.time.Duration
@@ -48,6 +49,8 @@ data class CalEvent(
     val description: String?,
     val allDay: Boolean,
 )
+
+fun EventInstance.toCalEvent() = CalEvent(id, title, start, end, location, description, allDay)
 
 /**
  * The first timed event that has not ended and starts before the end of tomorrow (in [now]'s
