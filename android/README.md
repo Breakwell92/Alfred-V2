@@ -130,7 +130,7 @@ The core tokens map onto an M3 `darkColorScheme`. Tokens M3 has no slot for (sur
 
 Fonts are bundled, not downloaded: Space Grotesk (headings and numbers) and Inter (everything else), as variable TTFs in `res/font`. Their OFL licence is in `assets/licenses`.
 
-Shared components (buttons, cards, nav bar, chips and so on) live in `ui/components`. Use them rather than stock M3 widgets.
+Shared components (buttons, cards, list rows, section headers, glance tiles, text field, nav bar) live in `ui/components`. Use them rather than stock M3 widgets.
 
 Green (accent) is used only on the primary button, the mic, the active nav item, live indicators, links and a focused text field.
 
@@ -331,20 +331,20 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 Dark theme restyle. Run on Dan's S25 with the debug build. Artboards are in `docs/superpowers/specs/designs/dev-147/`.
 
 ### Screens against their artboards
-- [ ] Home matches its artboard (colours, type, spacing, nav bar).
-- [ ] Lists matches its artboard (colours, type, spacing, nav bar).
-- [ ] People matches its artboard (colours, type, spacing, nav bar).
-- [ ] Person matches its artboard (colours, type, spacing, nav bar).
-- [ ] Memory matches its artboard (colours, type, spacing, nav bar).
-- [ ] Tools matches its artboard (colours, type, spacing, nav bar).
-- [ ] Reminders matches its artboard (colours, type, spacing, nav bar).
+- [ ] Home matches `Main.dc.html` (colours, type, spacing, nav bar).
+- [ ] Lists matches `Lists.dc.html` (colours, type, spacing, nav bar).
+- [ ] People matches `People.dc.html` (colours, type, spacing, nav bar).
+- [ ] Memory matches `Memory.dc.html` (colours, type, spacing, nav bar).
+- [ ] Person matches `Person.dc.html`; no nav bar, back arrow works.
+- [ ] Tools matches `Tools.dc.html`; no nav bar, back arrow works.
+- [ ] Reminders (no artboard) uses the same header, rows and colours as Person; no nav bar, back arrow works.
 
-### Overlay states against their artboards
-- [ ] Listening overlay state matches its artboard.
-- [ ] Thinking overlay state matches its artboard.
-- [ ] Speaking overlay state matches its artboard.
-- [ ] Draft overlay state matches its artboard.
-- [ ] Error overlay state matches its artboard.
+### Overlay states
+- [ ] Listening matches `Overlay.dc.html`, and the waveform moves with your voice.
+- [ ] Speaking matches `Overlay-Reply.dc.html`.
+- [ ] Draft (a text or email read-back) matches `Overlay-Action.dc.html`, without Undo.
+- [ ] Thinking (no artboard) shows the thinking state in the same panel.
+- [ ] Error (no artboard) shows the error in red; tapping retries.
 
 ### Behaviour
 - [ ] The mic in the bar opens the overlay.
