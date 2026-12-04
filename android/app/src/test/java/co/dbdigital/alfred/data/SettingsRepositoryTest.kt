@@ -62,6 +62,24 @@ class SettingsRepositoryTest {
         assertNull(repo.current().voiceName)
     }
 
+    @Test fun userNameDefaultsToNull() = runBlocking {
+        assertNull(repo.current().userName)
+    }
+
+    @Test fun userNameIsTrimmed() = runBlocking {
+        repo.setUserName("  Dan ")
+        assertEquals("Dan", repo.current().userName)
+    }
+
+    @Test fun blankUserNameClears() = runBlocking {
+        repo.setUserName("Dan")
+        repo.setUserName("")
+        assertNull(repo.current().userName)
+        repo.setUserName("Dan")
+        repo.setUserName("   ")
+        assertNull(repo.current().userName)
+    }
+
     @Test fun apiKeyStoredEncrypted() = runBlocking {
         repo.setApiKey("sk-test")
         val raw = dataStore.data.first()[stringPreferencesKey("api_key")]
