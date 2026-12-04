@@ -2,7 +2,8 @@ package co.dbdigital.alfred.ui.lists
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -131,7 +134,7 @@ private fun ListTabs(tabs: List<Pair<String, String>>, selectedId: String?, onSe
                     .defaultMinSize(minHeight = 44.dp)
                     .background(if (selected) colors.surface2 else colors.background, RoundedCornerShape(14.dp))
                     .border(1.dp, if (selected) colors.outlineStrong else colors.hairline, RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Tab, onClick = { onSelect(id) })
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(id) })
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -217,7 +220,9 @@ private fun ItemRow(item: ItemEntity, onToggle: (Boolean) -> Unit, onDelete: () 
             ) {
                 // 44dp touch target around the 24dp round check.
                 Box(
-                    Modifier.size(44.dp).clickable(role = Role.Checkbox, onClick = { onToggle(!item.done) }),
+                    Modifier.size(44.dp)
+                        .toggleable(value = item.done, role = Role.Checkbox, onValueChange = onToggle)
+                        .semantics { contentDescription = item.text },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -227,7 +232,7 @@ private fun ItemRow(item: ItemEntity, onToggle: (Boolean) -> Unit, onDelete: () 
                         contentAlignment = Alignment.Center,
                     ) {
                         if (item.done) {
-                            Icon(Icons.Outlined.Check, contentDescription = "Done", tint = colors.onAccent, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
