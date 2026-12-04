@@ -6,6 +6,7 @@ import co.dbdigital.alfred.assistant.confirm.AnswerClassifier
 import co.dbdigital.alfred.assistant.confirm.AnswerFallback
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
+import co.dbdigital.alfred.assistant.overlay.levelFromRms
 import co.dbdigital.alfred.di.ApplicationScope
 import co.dbdigital.alfred.lists.FactEntity
 import co.dbdigital.alfred.lists.PersonEntity
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -136,6 +138,8 @@ class ConversationController(
                 launchConversation(followUp = true)
             }
             is OverlayState.Listening -> launchConversation(followUp)
+            // The overlay's mic retries: cancelling the job stops the error's close.
+            is OverlayState.Error -> launchConversation(followUp = false)
             else -> Unit
         }
     }
@@ -200,16 +204,19 @@ class ConversationController(
         Heard.Failed(SpeechErrorKind.OTHER)
     }
 
-    /** In follow-up mode, gives up with [Heard.Silence] if no speech event arrives within the window. */
+    /**
+     * In follow-up mode, gives up with [Heard.Silence] if no speech event arrives within the window.
+     * Mic levels only move the waveform: they never count as speech, so they don't hold the window open.
+     */
     private suspend fun listenOnce(followUp: Boolean, windowMs: Long): Heard = coroutineScope {
         setState(OverlayState.Listening(""))
         val events = input.listen().buffer(Channel.UNLIMITED).produceIn(this)
         try {
             val first = if (followUp) {
-                withTimeoutOrNull(windowMs) { events.receiveCatching() }
+                withTimeoutOrNull(windowMs) { events.receiveSpeech() }
                     ?: return@coroutineScope Heard.Silence.also { input.stop() }
             } else {
-                events.receiveCatching()
+                events.receiveSpeech()
             }
             var event = first.getOrNull()
             while (event != null) {
@@ -221,16 +228,26 @@ class ConversationController(
                         Heard.Text(event.text.trim())
                     }
                     is SpeechEvent.Error -> return@coroutineScope Heard.Failed(event.kind)
+                    is SpeechEvent.Level -> Unit // receiveSpeech() never returns one
                 }
-                event = events.nextOrNull()
+                event = events.receiveSpeech().getOrNull()
             }
             Heard.Failed(SpeechErrorKind.NO_MATCH)
         } finally {
             events.cancel()
+            _ui.update { it.copy(level = 0f) }
         }
     }
 
-    private suspend fun ReceiveChannel<SpeechEvent>.nextOrNull(): SpeechEvent? = receiveCatching().getOrNull()
+    /** The next event other than a [SpeechEvent.Level]; levels on the way are shown on the waveform. */
+    private suspend fun ReceiveChannel<SpeechEvent>.receiveSpeech(): ChannelResult<SpeechEvent> {
+        while (true) {
+            val result = receiveCatching()
+            val event = result.getOrNull()
+            if (event !is SpeechEvent.Level) return result
+            _ui.update { it.copy(level = levelFromRms(event.rmsDb)) }
+        }
+    }
 
     /** Runs the tool loop and speaks the reply. Returns false when the conversation has ended. */
     private suspend fun answer(text: String): Boolean {
