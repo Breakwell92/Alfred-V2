@@ -16,6 +16,7 @@ import co.dbdigital.alfred.speech.VoiceOption
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CalendarInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -110,16 +111,19 @@ class ToolsViewModel @Inject constructor(
             .onFailure { serverStatus.value = it.message }
     }
 
-    /** Whether the saved server answered the ping when the screen opened; null while checking. */
+    /** Whether the saved server answered the latest ping; null while checking. */
     val serverPing = MutableStateFlow<Boolean?>(null)
 
-    private var pinged = false
+    private var pingJob: Job? = null
 
-    /** Pings the saved server once per screen; does nothing until an address and token are saved. */
+    /**
+     * Pings the saved server. Call again whenever the saved address or token changes: the
+     * previous check is cancelled, so a slow stale answer can't overwrite a newer one.
+     */
     fun checkServer() {
-        if (pinged) return
-        pinged = true
-        viewModelScope.launch {
+        pingJob?.cancel()
+        serverPing.value = null
+        pingJob = viewModelScope.launch {
             val s = repo.settings.first()
             val url = s.serverUrl
             val token = s.serverToken

@@ -79,7 +79,8 @@ fun ToolsScreen(onBack: () -> Unit, vm: ToolsViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     val apiKeyField = remember { FieldTarget() }
     val serverField = remember { FieldTarget() }
-    LaunchedEffect(Unit) { vm.checkServer() }
+    // Re-check whenever the saved server changes (including the first load).
+    LaunchedEffect(loaded?.serverUrl, loaded?.serverToken) { if (loaded != null) vm.checkServer() }
 
     fun jumpTo(target: FieldTarget) {
         scope.launch {
