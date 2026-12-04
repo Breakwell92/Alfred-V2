@@ -22,7 +22,7 @@ import javax.inject.Inject
 const val NO_REMINDERS_MESSAGE = "No reminders. Ask Alfred to remind you of something."
 
 /**
- * [whenLabel] is when it next fires in London time ("Fri 4 Dec · 15:55"),;
+ * [whenLabel] is when it next fires in London time ("Fri 4 Dec · 15:55"),
  * [repeatLabel] is the repeat word ("weekly"), or null for a one-off.
  */
 data class ReminderRow(

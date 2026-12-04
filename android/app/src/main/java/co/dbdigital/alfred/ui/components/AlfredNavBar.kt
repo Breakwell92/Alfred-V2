@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -126,6 +127,7 @@ private fun MicButton(onMic: () -> Unit, modifier: Modifier = Modifier) {
             .background(colors.background, CircleShape)
             .padding(6.dp)
             .background(colors.accent, CircleShape)
+            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onMic)
             .semantics { contentDescription = "Talk to Alfred" },
         contentAlignment = Alignment.Center,

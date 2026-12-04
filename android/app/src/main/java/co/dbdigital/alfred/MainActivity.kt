@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import co.dbdigital.alfred.ui.NavRoutes
 import co.dbdigital.alfred.ui.backStackForOpenTab
 import co.dbdigital.alfred.ui.components.AlfredNavBar
 import co.dbdigital.alfred.ui.home.HomeScreen
+import co.dbdigital.alfred.ui.home.readIsDefaultAssistant
 import co.dbdigital.alfred.ui.lists.ListsScreen
 import co.dbdigital.alfred.ui.lists.ListDetailScreen
 import co.dbdigital.alfred.ui.memory.MemoryScreen
@@ -106,7 +108,9 @@ class MainActivity : ComponentActivity() {
                                     selectedRoute = destination?.route,
                                     onSelect = openTab,
                                     onMic = {
-                                        if (!this@MainActivity.showAssist(null)) {
+                                        // An unknown default (null) is worth a try; a known other assistant would open instead of Alfred.
+                                        val notOurs = readIsDefaultAssistant(this@MainActivity) == false
+                                        if (notOurs || !this@MainActivity.showAssist(null)) {
                                             scope.launch { snackbar.showSnackbar(MIC_SETUP_MESSAGE) }
                                         }
                                     },
@@ -114,7 +118,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     ) { padding ->
-                        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                             composable("home") {
                                 HomeScreen(
                                     onOpenTools = { nav.navigate(NavRoutes.TOOLS) },

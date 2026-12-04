@@ -946,4 +946,32 @@ class ConversationControllerTest {
         assertEquals(listOf("I can't hear you without a connection.", "Hello."), output.spoken)
         assertEquals(0, closes())
     }
+
+    @Test
+    fun retryAfterLlmFailureDropsTheFailedQuestion() = runTest {
+        val input = FakeSpeechInput(
+            listOf(SpeechEvent.Final("first try")),
+            listOf(SpeechEvent.Final("second try")),
+        )
+        val seen = mutableListOf<List<Message>>()
+        var calls = 0
+        val provider = object : LlmProvider {
+            override suspend fun complete(conversation: Conversation): LlmReply {
+                seen.add(conversation.messages)
+                if (calls++ == 0) throw LlmError.Network
+                return text("Done.")
+            }
+        }
+        val c = controller(input, FakeSpeechOutput(), provider)
+
+        c.start()
+        runCurrent()
+        assertTrue(c.ui.value.state is OverlayState.Error)
+        c.onCardTapped()
+        runCurrent()
+
+        val retried = seen[1]
+        assertEquals(listOf("second try"), retried.map { it.text() })
+        assertEquals(listOf(Role.USER), retried.map { it.role })
+    }
 }

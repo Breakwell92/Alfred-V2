@@ -29,7 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import co.dbdigital.alfred.ui.components.AlfredListRow
-import co.dbdigital.alfred.ui.components.PrimaryButton
+import co.dbdigital.alfred.ui.components.SecondaryButton
 import co.dbdigital.alfred.ui.home.SetupStatus
 import co.dbdigital.alfred.ui.home.TEXTS_PERMISSIONS
 import co.dbdigital.alfred.ui.home.readExactAlarmsAllowed
@@ -245,8 +245,8 @@ private fun SetupRow(title: String, detail: String, done: Boolean, actionLabel: 
             title = title,
             subtitle = detail,
             trailing = {
-                if (done) Icon(Icons.Outlined.Check, contentDescription = "Done", tint = colors.accent)
-                else PrimaryButton(actionLabel, onClick = onAction)
+                if (done) Icon(Icons.Outlined.Check, contentDescription = "Done", tint = colors.textMuted)
+                else SecondaryButton(actionLabel, onClick = onAction)
             },
         )
         HorizontalDivider(color = colors.hairline)

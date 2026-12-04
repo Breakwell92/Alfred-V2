@@ -9,6 +9,7 @@ import co.dbdigital.alfred.people.PeopleRepository
 import co.dbdigital.alfred.reminders.ReminderRepository
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -60,7 +61,7 @@ private data class Counts(val openTodos: Int, val birthday: UpcomingBirthday?, v
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     settings: SettingsRepository,
-    lists: ListsRepository,
+    private val lists: ListsRepository,
     people: PeopleRepository,
     memory: MemoryRepository,
     reminders: ReminderRepository,
@@ -136,6 +137,19 @@ class HomeViewModel @Inject constructor(
             videoLink = findVideoLink(event.location, event.description),
             remindAt = remindAt(event.start, now),
         )
+    }
+
+    private var syncJob: Job? = null
+
+    /**
+     * Re-reads the calendar and syncs with the server, so the counts and the re-planned reminder
+     * alarms are fresh. Called when Home opens and whenever it resumes; a call while a sync is
+     * still running is dropped.
+     */
+    fun refresh() {
+        refreshCalendar()
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch { lists.sync() }
     }
 
     /** Re-reads today's and tomorrow's events; without calendar permission there are none. */

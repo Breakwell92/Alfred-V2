@@ -267,16 +267,23 @@ class ConversationController(
             throw e
         } catch (e: LlmError) {
             if (e is LlmError.Unknown) Log.w(TAG, "Unknown LLM error: ${e.detail}")
+            dropUnansweredQuestion()
             fail(e.spoken)
             return false
         } catch (e: Exception) {
             Log.e(TAG, "Tool loop failed", e)
+            dropUnansweredQuestion()
             fail(LlmError.Unknown(e.message ?: e.javaClass.simpleName).spoken)
             return false
         }
         history = outcome.history
         say(outcome.replyText)
         return true
+    }
+
+    /** A failed turn leaves its question last in the history; a retry would otherwise send two user turns in a row. */
+    private fun dropUnansweredQuestion() {
+        if (history.lastOrNull()?.role == Role.USER) history = history.dropLast(1)
     }
 
     private val confirmation = ConfirmationHandler { draft -> confirm(draft) }

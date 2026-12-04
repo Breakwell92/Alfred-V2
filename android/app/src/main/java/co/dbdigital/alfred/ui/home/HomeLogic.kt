@@ -167,6 +167,10 @@ fun daysText(days: Long): String = when (days) {
     else -> "$days days"
 }
 
+/** The line under the days count: "to Mum's birthday", or just "Mum's birthday" on the day. */
+fun birthdayLabel(b: UpcomingBirthday): String =
+    if (b.days == 0L) "${b.name}'s birthday" else "to ${b.name}'s birthday"
+
 data class UpcomingBirthday(val personId: String, val name: String, val date: LocalDate, val days: Long)
 
 fun upcomingBirthdays(people: List<PersonEntity>, today: LocalDate, limit: Int): List<UpcomingBirthday> =

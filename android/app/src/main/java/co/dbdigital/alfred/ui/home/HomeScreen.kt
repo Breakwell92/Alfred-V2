@@ -90,7 +90,7 @@ fun HomeScreen(
     val reminding by vm.reminding.collectAsStateWithLifecycle()
     val setup = rememberDeviceSetupState()
     AutoAskNotifications(setup)
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshCalendar() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
     val showMessage by rememberUpdatedState(onMessage)
     LaunchedEffect(vm) { vm.messages.collect { showMessage(it) } }
@@ -332,7 +332,7 @@ private fun Tiles(
             GlanceTile(
                 Icons.Outlined.Cake,
                 if (birthday == null) "–" else daysText(birthday.days),
-                if (birthday == null) "No birthdays" else "to ${birthday.name}'s birthday",
+                if (birthday == null) "No birthdays" else birthdayLabel(birthday),
                 onClick = { if (birthday == null) onOpenPeople() else onOpenPerson(birthday.personId) },
                 modifier = tile.weight(1f),
             )

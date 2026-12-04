@@ -146,6 +146,12 @@ class HomeLogicTest {
         assertEquals("9 days", daysText(9))
     }
 
+    @Test fun birthdayLabelDropsToOnTheDay() {
+        val d = java.time.LocalDate.of(2026, 12, 4)
+        assertEquals("Mum's birthday", birthdayLabel(UpcomingBirthday("p", "Mum", d, 0)))
+        assertEquals("to Mum's birthday", birthdayLabel(UpcomingBirthday("p", "Mum", d, 1)))
+    }
+
     @Test fun upcomingBirthdaysSortedCappedAndSkipsMissing() {
         val today = LocalDate.of(2026, 12, 4)
         val people = listOf(
