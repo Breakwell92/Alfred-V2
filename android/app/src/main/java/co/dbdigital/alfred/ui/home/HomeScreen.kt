@@ -255,10 +255,8 @@ private fun TodaySection(entries: List<TodayEntry>, onOpenReminders: () -> Unit)
         if (entries.isEmpty()) {
             Text("Nothing else today.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
         }
-        val firstUpcoming = entries.indexOfFirst { it.state == EntryState.UPCOMING }
-        entries.forEachIndexed { i, entry ->
-            TimelineRow(entry, accent = entry.state == EntryState.CURRENT || i == firstUpcoming)
-        }
+        val accent = accentIndex(entries)
+        entries.forEachIndexed { i, entry -> TimelineRow(entry, accent = i == accent) }
     }
 }
 

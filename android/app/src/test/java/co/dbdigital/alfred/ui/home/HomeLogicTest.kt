@@ -178,4 +178,31 @@ class HomeLogicTest {
         assertTrue(!event(4, at(9, 0, day = 5), at(10, 0, day = 5)).overlapsDay(today, london))
         assertTrue(!event(5, at(0, 0, day = 3), at(0, 0), allDay = true).overlapsDay(today, london))
     }
+
+    @Test fun accentIndexSkipsAllDayAndPicksUpcoming() {
+        val entries = listOf(
+            TodayEntry.Event(event(1, at(0, 0), at(0, 0, day = 5), allDay = true), EntryState.CURRENT),
+            TodayEntry.Event(event(2, at(9, 0), at(10, 0)), EntryState.PAST),
+            TodayEntry.Reminder("r", "Call", at(16, 0), EntryState.UPCOMING),
+            TodayEntry.Event(event(3, at(17, 0), at(18, 0)), EntryState.UPCOMING),
+        )
+        assertEquals(2, accentIndex(entries))
+    }
+
+    @Test fun accentIndexPrefersRunningEvent() {
+        val entries = listOf(
+            TodayEntry.Event(event(1, at(15, 0), at(16, 0)), EntryState.CURRENT),
+            TodayEntry.Event(event(2, at(17, 0), at(18, 0)), EntryState.UPCOMING),
+        )
+        assertEquals(0, accentIndex(entries))
+    }
+
+    @Test fun accentIndexNullWithOnlyPastAndAllDay() {
+        val entries = listOf(
+            TodayEntry.Event(event(1, at(0, 0), at(0, 0, day = 5), allDay = true), EntryState.CURRENT),
+            TodayEntry.Reminder("r", "Gym", at(6, 45), EntryState.PAST),
+        )
+        assertNull(accentIndex(entries))
+        assertNull(accentIndex(emptyList()))
+    }
 }

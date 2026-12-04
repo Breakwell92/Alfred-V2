@@ -134,6 +134,17 @@ fun todayTimeline(
     return allDay + (timed + reminderEntries).sortedBy { it.sortKey }
 }
 
+/**
+ * The one timeline row that gets the accent dot: the first timed entry that is running or still
+ * to come. All-day events never do. Null when there is none.
+ */
+fun accentIndex(entries: List<TodayEntry>): Int? = entries.indexOfFirst {
+    when (it) {
+        is TodayEntry.Event -> !it.event.allDay && it.state != EntryState.PAST
+        is TodayEntry.Reminder -> it.state != EntryState.PAST
+    }
+}.takeIf { it >= 0 }
+
 /** "30 min", "1 h" or "1 h 30 min". */
 fun durationText(start: ZonedDateTime, end: ZonedDateTime): String {
     val minutes = Duration.between(start, end).toMinutes().coerceAtLeast(0)
