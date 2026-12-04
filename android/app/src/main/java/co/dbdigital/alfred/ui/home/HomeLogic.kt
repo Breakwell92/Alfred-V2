@@ -134,6 +134,22 @@ fun todayTimeline(
     return allDay + (timed + reminderEntries).sortedBy { it.sortKey }
 }
 
+/** "30 min", "1 h" or "1 h 30 min". */
+fun durationText(start: ZonedDateTime, end: ZonedDateTime): String {
+    val minutes = Duration.between(start, end).toMinutes().coerceAtLeast(0)
+    val h = minutes / 60
+    val m = minutes % 60
+    return when {
+        h == 0L -> "$m min"
+        m == 0L -> "$h h"
+        else -> "$h h $m min"
+    }
+}
+
+/** Whether the event runs at any point during [day] in [zone] (all-day events end at the next midnight). */
+fun CalEvent.overlapsDay(day: LocalDate, zone: ZoneId): Boolean =
+    start.isBefore(day.plusDays(1).atStartOfDay(zone)) && end.isAfter(day.atStartOfDay(zone))
+
 fun daysText(days: Long): String = when (days) {
     0L -> "Today"
     1L -> "Tomorrow"

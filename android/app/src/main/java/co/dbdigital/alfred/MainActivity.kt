@@ -88,6 +88,13 @@ class MainActivity : ComponentActivity() {
                             requestedTab = null
                         }
                     }
+                    val openTab: (String) -> Unit = { route ->
+                        nav.navigate(route) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                     Scaffold(
                         // Each screen handles its own insets; the bar only adds its own height.
                         contentWindowInsets = WindowInsets(0),
@@ -97,13 +104,7 @@ class MainActivity : ComponentActivity() {
                                 AlfredNavBar(
                                     tabs = NavRoutes.tabs,
                                     selectedRoute = destination?.route,
-                                    onSelect = { route ->
-                                        nav.navigate(route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onSelect = openTab,
                                     onMic = {
                                         if (!this@MainActivity.showAssist(null)) {
                                             scope.launch { snackbar.showSnackbar(MIC_SETUP_MESSAGE) }
@@ -116,8 +117,13 @@ class MainActivity : ComponentActivity() {
                         NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
                             composable("home") {
                                 HomeScreen(
-                                    onOpenSettings = { nav.navigate(NavRoutes.TOOLS) },
-                                    onOpenList = { id -> nav.navigate("list/${Uri.encode(id)}") },
+                                    onOpenTools = { nav.navigate(NavRoutes.TOOLS) },
+                                    onOpenLists = { openTab(NavRoutes.LISTS) },
+                                    onOpenPeople = { openTab(NavRoutes.PEOPLE) },
+                                    onOpenMemory = { openTab(NavRoutes.MEMORY) },
+                                    onOpenReminders = { nav.navigate(NavRoutes.REMINDERS) },
+                                    onOpenPerson = { id -> nav.navigate("person/${Uri.encode(id)}") },
+                                    onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } },
                                 )
                             }
                             composable("people") {

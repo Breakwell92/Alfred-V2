@@ -39,6 +39,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.data.MAX_HEADS_UP_DAYS
+import co.dbdigital.alfred.ui.tools.SetupSection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,6 +53,13 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
         TextButton(onClick = onBack) { Text("Back") }
         Text("Settings")
         if (s == null) return@Column
+
+        // The API key and server rows' buttons point at the fields below on this same screen.
+        SetupSection(
+            apiKeySet = !s.apiKey.isNullOrBlank(),
+            serverConfigured = !s.serverUrl.isNullOrBlank() && !s.serverToken.isNullOrBlank(),
+            onOpenSettings = {},
+        )
 
         // Edited values are keyed on the stored value so they reset after a save/reload.
         var apiKey by remember(s.apiKey) { mutableStateOf(s.apiKey.orEmpty()) }
@@ -185,7 +193,7 @@ private fun CalendarPicker(vm: SettingsViewModel, selectedId: Long?) {
     LaunchedEffect(granted) { if (granted) vm.loadCalendars() }
     Text("Default calendar for new events")
     if (!granted) {
-        Text("Allow calendar access on the home screen first.")
+        Text("Allow calendar access in the setup steps above first.")
         return
     }
     val cals by vm.writableCalendars.collectAsStateWithLifecycle()

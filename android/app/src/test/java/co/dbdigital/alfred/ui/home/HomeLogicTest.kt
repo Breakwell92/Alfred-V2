@@ -162,4 +162,20 @@ class HomeLogicTest {
         assertEquals(LocalDate.of(2026, 12, 10), result[2].date)
         assertTrue(upcomingBirthdays(people, today, 10).size == 4)
     }
+
+    @Test fun durationTextInMinutesAndHours() {
+        assertEquals("30 min", durationText(at(16, 0), at(16, 30)))
+        assertEquals("1 h", durationText(at(16, 0), at(17, 0)))
+        assertEquals("1 h 30 min", durationText(at(16, 0), at(17, 30)))
+        assertEquals("0 min", durationText(at(16, 0), at(16, 0)))
+    }
+
+    @Test fun overlapsDayKeepsOnlyEventsTouchingThatDay() {
+        val today = now.toLocalDate()
+        assertTrue(event(1, at(9, 0), at(10, 0)).overlapsDay(today, london))
+        assertTrue(event(2, at(23, 0, day = 3), at(1, 0)).overlapsDay(today, london))
+        assertTrue(event(3, at(0, 0), at(0, 0, day = 5), allDay = true).overlapsDay(today, london))
+        assertTrue(!event(4, at(9, 0, day = 5), at(10, 0, day = 5)).overlapsDay(today, london))
+        assertTrue(!event(5, at(0, 0, day = 3), at(0, 0), allDay = true).overlapsDay(today, london))
+    }
 }

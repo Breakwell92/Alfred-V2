@@ -1,263 +1,384 @@
 package co.dbdigital.alfred.ui.home
 
-import android.Manifest
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import co.dbdigital.alfred.ui.lists.ListsOverview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-
-private fun Context.granted(permission: String) =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
-private fun Context.findActivity(): Activity? {
-    var c = this
-    while (c is android.content.ContextWrapper) {
-        if (c is Activity) return c
-        c = c.baseContext
-    }
-    return null
-}
-
-/** Tries each intent in turn; an unresolvable one falls through to the next. */
-private fun Context.startFirstAvailable(vararg intents: Intent) {
-    for (intent in intents) {
-        try {
-            startActivity(intent)
-            return
-        } catch (_: ActivityNotFoundException) {
-            // try the next fallback
-        } catch (_: SecurityException) {
-            // try the next fallback
-        }
-    }
-}
-
-private fun Context.openAppDetails() = startFirstAvailable(
-    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-    Intent(Settings.ACTION_SETTINGS),
-)
-
-private fun Context.openExactAlarmSettings() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        startFirstAvailable(
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", packageName, null)),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-        )
-    } else {
-        openAppDetails()
-    }
-}
-
-private fun Context.openAssistantSettings() = startFirstAvailable(
-    Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
-    Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
-    Intent(Settings.ACTION_SETTINGS),
-)
+import co.dbdigital.alfred.ui.components.AlfredCard
+import co.dbdigital.alfred.ui.components.GlanceTile
+import co.dbdigital.alfred.ui.components.PrimaryButton
+import co.dbdigital.alfred.ui.components.SecondaryButton
+import co.dbdigital.alfred.ui.components.SectionHeader
+import co.dbdigital.alfred.ui.components.SectionLabel
+import co.dbdigital.alfred.ui.theme.AlfredTheme
+import co.dbdigital.alfred.ui.theme.SpaceGrotesk
+import co.dbdigital.alfred.ui.tools.AutoAskNotifications
+import co.dbdigital.alfred.ui.tools.rememberDeviceSetupState
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onOpenList: (String) -> Unit, vm: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(
+    onOpenTools: () -> Unit,
+    onOpenLists: () -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onOpenPerson: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    vm: HomeViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
+    val ui by vm.ui.collectAsStateWithLifecycle()
     val apiKeySet by vm.apiKeySet.collectAsStateWithLifecycle()
     val serverConfigured by vm.serverConfigured.collectAsStateWithLifecycle()
-    var setupExpanded by rememberSaveable { mutableStateOf(false) }
-    var mic by remember { mutableStateOf(context.granted(Manifest.permission.RECORD_AUDIO)) }
-    var calendar by remember { mutableStateOf(CALENDAR_PERMISSIONS.all { context.granted(it) }) }
-    var isDefault by remember { mutableStateOf(readIsDefaultAssistant(context)) }
-    var notifications by remember { mutableStateOf(readNotificationsGranted(context)) }
-    var exactAlarms by remember { mutableStateOf(readExactAlarmsAllowed(context)) }
-    var texts by remember { mutableStateOf(TEXTS_PERMISSIONS.all { context.granted(it) }) }
+    val canRemind by vm.canRemind.collectAsStateWithLifecycle()
+    val reminding by vm.reminding.collectAsStateWithLifecycle()
+    val setup = rememberDeviceSetupState()
+    AutoAskNotifications(setup)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshCalendar() }
 
-    fun refresh() {
-        mic = context.granted(Manifest.permission.RECORD_AUDIO)
-        calendar = CALENDAR_PERMISSIONS.all { context.granted(it) }
-        isDefault = readIsDefaultAssistant(context)
-        notifications = readNotificationsGranted(context)
-        exactAlarms = readExactAlarmsAllowed(context)
-        texts = TEXTS_PERMISSIONS.all { context.granted(it) }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+    val showMessage by rememberUpdatedState(onMessage)
+    LaunchedEffect(vm) { vm.messages.collect { showMessage(it) } }
 
-    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
-    val textsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    val loaded = ui ?: return
+    val status = setup.status(apiKeySet, serverConfigured)
+    HomeContent(
+        ui = loaded,
+        setupStepsLeft = if (status.complete) 0 else status.stepsLeft,
+        canRemind = canRemind && !reminding,
+        onOpenTools = onOpenTools,
+        onOpenLists = onOpenLists,
+        onOpenPeople = onOpenPeople,
+        onOpenMemory = onOpenMemory,
+        onOpenReminders = onOpenReminders,
+        onOpenPerson = onOpenPerson,
+        onPrimary = { next ->
+            val opened = if (next.videoLink != null) {
+                context.tryStart(Intent(Intent.ACTION_VIEW, Uri.parse(next.videoLink)))
+            } else {
+                context.tryStart(openEventIntent(next.event.id, next.event.start, next.event.end))
+            }
+            if (!opened) onMessage("No app here can open that.")
+        },
+        onRemind = { next -> next.remindAt?.let { vm.remind(next.event, it) } },
+    )
+}
 
-    LaunchedEffect(Unit) {
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (shouldAutoAskNotifications(Build.VERSION.SDK_INT, notifications, askedBefore(context, permission))) {
-            markAsked(context, permission)
-            notificationsLauncher.launch(permission)
-        }
-    }
+private fun Context.tryStart(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+}
 
-    // Once denied with no rationale on offer, the system will not show the dialog again.
-    fun permanentlyDenied(vararg permissions: String): Boolean {
-        val activity = context.findActivity() ?: return false
-        return permissions.any {
-            !context.granted(it) && !activity.shouldShowRequestPermissionRationale(it) && askedBefore(context, it)
-        }
-    }
-
-    val status = SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured, notifications, exactAlarms, texts)
-
+@Composable
+fun HomeContent(
+    ui: HomeUi,
+    setupStepsLeft: Int,
+    canRemind: Boolean,
+    onOpenTools: () -> Unit,
+    onOpenLists: () -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onOpenPerson: (String) -> Unit,
+    onPrimary: (NextUpUi) -> Unit,
+    onRemind: (NextUpUi) -> Unit,
+) {
     Column(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Text("Alfred", style = MaterialTheme.typography.headlineMedium)
-        if (status.complete) {
-            TextButton(onClick = { setupExpanded = !setupExpanded }) { Text("Setup") }
-        } else {
-            Text("Finish these steps to get Alfred ready.", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (!status.complete || setupExpanded) {
-
-            SetupRow("Microphone", "So Alfred can hear you.", status.micGranted, "Allow microphone") {
-                if (permanentlyDenied(Manifest.permission.RECORD_AUDIO)) context.openAppDetails()
-                else {
-                    markAsked(context, Manifest.permission.RECORD_AUDIO)
-                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            }
-            SetupRow("Calendar", "So Alfred can read and add events.", status.calendarGranted, "Allow calendar") {
-                if (permanentlyDenied(*CALENDAR_PERMISSIONS)) context.openAppDetails()
-                else {
-                    CALENDAR_PERMISSIONS.forEach { markAsked(context, it) }
-                    calendarLauncher.launch(CALENDAR_PERMISSIONS)
-                }
-            }
-            SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onOpenSettings)
-            SetupRow(
-                "Default assistant",
-                when (status.isDefaultAssistant) {
-                    true -> "Alfred is your digital assistant."
-                    false -> "Make Alfred answer the side key."
-                    null -> "Check in Settings that Alfred is your digital assistant."
-                },
-                status.isDefaultAssistant == true,
-                "Set as digital assistant",
-            ) { context.openAssistantSettings() }
-            SetupRow(
-                "Alfred server",
-                "So Alfred can keep your lists.",
-                status.serverConfigured,
-                "Add server",
-                onOpenSettings,
-            )
-
-            SetupRow(
-                "Notifications",
-                "So reminders and birthdays can show up.",
-                status.notificationsGranted,
-                "Allow notifications",
-            ) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permanentlyDenied(Manifest.permission.POST_NOTIFICATIONS)) {
-                    context.openAppDetails()
-                } else {
-                    markAsked(context, Manifest.permission.POST_NOTIFICATIONS)
-                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-            SetupRow(
-                "Exact alarms",
-                "So reminders fire on the minute.",
-                status.exactAlarmsAllowed,
-                "Allow exact alarms",
-            ) { context.openExactAlarmSettings() }
-            SetupRow(
-                "Texts",
-                if (status.textsGranted) "Alfred can read and send texts and find your contacts."
-                else "So Alfred can read and send texts and find your contacts. Android blocks this for sideloaded " +
-                    "apps until you allow it: App info → ⋮ → Allow restricted settings, then come back and tap Allow texts.",
-                status.textsGranted,
-                "Allow texts",
-            ) {
-                // A blocked (restricted) request returns denied with no rationale, so the next tap opens App info.
-                if (permanentlyDenied(*TEXTS_PERMISSIONS)) context.openAppDetails()
-                else {
-                    TEXTS_PERMISSIONS.forEach { markAsked(context, it) }
-                    textsLauncher.launch(TEXTS_PERMISSIONS)
-                }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Side key on Samsung", style = MaterialTheme.typography.titleSmall)
-                    Text("Settings → Advanced features → Side button → Press and hold → Digital assistant")
-                }
-            }
-        }
-
-        ListsOverview(onOpenList = onOpenList)
-
-        Button(onClick = onOpenSettings, Modifier.fillMaxWidth()) { Text("Settings") }
+        Header(ui.date, ui.greeting, onOpenTools)
+        if (setupStepsLeft > 0) FinishSetupCard(setupStepsLeft, onOpenTools)
+        ui.nextUp?.let { NextUpCard(it, canRemind, onPrimary, onRemind) }
+        TodaySection(ui.today, onOpenReminders)
+        Tiles(ui, onOpenLists, onOpenPeople, onOpenMemory, onOpenReminders, onOpenPerson)
     }
 }
 
 @Composable
-private fun SetupRow(title: String, detail: String, done: Boolean, actionLabel: String, onAction: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun Header(date: String, greeting: String, onOpenTools: () -> Unit) {
+    val colors = AlfredTheme.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(date, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            Text(
+                greeting,
+                style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = (-0.02).em),
+                color = colors.text,
+            )
+        }
+        Surface(
+            onClick = onOpenTools,
+            modifier = Modifier.size(44.dp),
+            shape = CircleShape,
+            color = colors.surface2,
+            border = BorderStroke(1.dp, colors.hairline),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(detail, style = MaterialTheme.typography.bodySmall)
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Outlined.Tune,
+                    contentDescription = "Tools and settings",
+                    tint = colors.text,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            if (done) Text("✓", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-            else Button(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
 
-// shouldShowRequestPermissionRationale is also false before the first ask, so remember we have asked.
-private fun prefs(context: Context) = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
-private fun askedBefore(context: Context, permission: String) = prefs(context).getBoolean(permission, false)
-private fun markAsked(context: Context, permission: String) = prefs(context).edit().putBoolean(permission, true).apply()
+@Composable
+private fun FinishSetupCard(stepsLeft: Int, onOpenTools: () -> Unit) {
+    val colors = AlfredTheme.colors
+    AlfredCard(Modifier.fillMaxWidth(), highlighted = true, onClick = onOpenTools) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Finish setting up", style = MaterialTheme.typography.titleMedium, color = colors.text)
+                Text(
+                    if (stepsLeft == 1) "1 step left" else "$stepsLeft steps left",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NextUpCard(
+    next: NextUpUi,
+    canRemind: Boolean,
+    onPrimary: (NextUpUi) -> Unit,
+    onRemind: (NextUpUi) -> Unit,
+) {
+    val colors = AlfredTheme.colors
+    AlfredCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Next up", Modifier.weight(1f), live = true)
+            Text(next.countdown, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                next.event.title,
+                style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.01).em),
+                color = colors.text,
+            )
+            Text(next.detail, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryButton(
+                if (next.videoLink != null) "Join call" else "Open",
+                onClick = { onPrimary(next) },
+                modifier = Modifier.weight(1f),
+            )
+            val at = next.remindAt
+            if (at != null && canRemind) {
+                SecondaryButton(
+                    "Remind me at ${hhmm(at)}",
+                    onClick = { onRemind(next) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodaySection(entries: List<TodayEntry>, onOpenReminders: () -> Unit) {
+    val colors = AlfredTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("Today", action = "See all reminders", onAction = onOpenReminders)
+        if (entries.isEmpty()) {
+            Text("Nothing else today.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+        }
+        val firstUpcoming = entries.indexOfFirst { it.state == EntryState.UPCOMING }
+        entries.forEachIndexed { i, entry ->
+            TimelineRow(entry, accent = entry.state == EntryState.CURRENT || i == firstUpcoming)
+        }
+    }
+}
+
+private val TodayEntry.state: EntryState
+    get() = when (this) {
+        is TodayEntry.Event -> state
+        is TodayEntry.Reminder -> state
+    }
+
+@Composable
+private fun TimelineRow(entry: TodayEntry, accent: Boolean) {
+    val colors = AlfredTheme.colors
+    val past = entry.state == EntryState.PAST
+    val (time, title, trailing) = when (entry) {
+        is TodayEntry.Event -> if (entry.event.allDay) {
+            Triple("", entry.event.title, "All day")
+        } else {
+            Triple(hhmm(entry.event.start), entry.event.title, durationText(entry.event.start, entry.event.end))
+        }
+        is TodayEntry.Reminder -> Triple(hhmm(entry.at), entry.text, "Reminder")
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            time,
+            modifier = Modifier.widthIn(min = 44.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = SpaceGrotesk, fontSize = 14.sp),
+            color = if (past) colors.textFaint else colors.text,
+            maxLines = 1,
+        )
+        val dot = Modifier.size(8.dp)
+        Box(
+            if (accent) dot.background(colors.accent, CircleShape)
+            else dot.border(1.5.dp, colors.textFaint, CircleShape),
+        )
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                textDecoration = if (past) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            color = if (past) colors.textFaint else colors.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(trailing, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = colors.textMuted)
+    }
+}
+
+@Composable
+private fun Tiles(
+    ui: HomeUi,
+    onOpenLists: () -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onOpenPerson: (String) -> Unit,
+) {
+    val tile = Modifier.fillMaxHeight()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlanceTile(
+                Icons.Outlined.CheckCircle,
+                ui.openTodos.toString(),
+                if (ui.openTodos == 1) "open to-do" else "open to-dos",
+                onClick = onOpenLists,
+                modifier = tile.weight(1f),
+            )
+            val birthday = ui.birthday
+            GlanceTile(
+                Icons.Outlined.Cake,
+                if (birthday == null) "–" else daysText(birthday.days),
+                if (birthday == null) "No birthdays" else "to ${birthday.name}'s birthday",
+                onClick = { if (birthday == null) onOpenPeople() else onOpenPerson(birthday.personId) },
+                modifier = tile.weight(1f),
+            )
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlanceTile(
+                Icons.Outlined.Psychology,
+                ui.factCount.toString(),
+                if (ui.factCount == 1) "fact stored" else "facts stored",
+                onClick = onOpenMemory,
+                modifier = tile.weight(1f),
+            )
+            GlanceTile(
+                Icons.Outlined.Notifications,
+                ui.remindersToday.toString(),
+                if (ui.remindersToday == 1) "reminder today" else "reminders today",
+                onClick = onOpenReminders,
+                modifier = tile.weight(1f),
+            )
+        }
+    }
+}
+
+@Preview(backgroundColor = 0xFF0A0B0A, showBackground = true, heightDp = 1100)
+@Composable
+private fun HomeContentPreview() {
+    val zone = ZoneId.of("Europe/London")
+    fun at(h: Int, m: Int) = ZonedDateTime.of(2026, 12, 4, h, m, 0, 0, zone)
+    val review = CalEvent(1, "Design review", at(16, 0), at(16, 30), "Google Meet", "https://meet.google.com/abc", false)
+    val ui = HomeUi(
+        date = dateHeader(LocalDate.of(2026, 12, 4)),
+        greeting = "Good afternoon, Dan",
+        nextUp = NextUpUi(review, "in 38 min", "16:00 – 16:30 · Google Meet", "https://meet.google.com/abc", at(15, 55)),
+        today = listOf(
+            TodayEntry.Reminder("r1", "Gym", at(6, 45), EntryState.PAST),
+            TodayEntry.Event(review, EntryState.UPCOMING),
+            TodayEntry.Reminder("r2", "Pick up tile adhesive", at(18, 0), EntryState.UPCOMING),
+        ),
+        openTodos = 5,
+        birthday = UpcomingBirthday("p1", "Mum", LocalDate.of(2026, 12, 13), 9),
+        factCount = 42,
+        remindersToday = 2,
+    )
+    AlfredTheme {
+        HomeContent(ui, 2, true, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+}
