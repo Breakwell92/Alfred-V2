@@ -42,7 +42,7 @@ import co.dbdigital.alfred.ui.NavRoutes
 import co.dbdigital.alfred.ui.backStackForOpenTab
 import co.dbdigital.alfred.ui.components.AlfredNavBar
 import co.dbdigital.alfred.ui.home.HomeScreen
-import co.dbdigital.alfred.ui.lists.ListsOverview
+import co.dbdigital.alfred.ui.lists.ListsScreen
 import co.dbdigital.alfred.ui.lists.ListDetailScreen
 import co.dbdigital.alfred.ui.memory.MemoryScreen
 import co.dbdigital.alfred.reminders.ReminderNotifier
@@ -129,15 +129,7 @@ class MainActivity : ComponentActivity() {
                             composable("people") {
                                 PeopleScreen(onOpenPerson = { id -> nav.navigate("person/${Uri.encode(id)}") })
                             }
-                            composable("lists") {
-                                // Temporary: Task 10 replaces this with the canvas Lists screen.
-                                Column(
-                                    Modifier.fillMaxSize()
-                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(16.dp),
-                                ) { ListsOverview(onOpenList = { id -> nav.navigate("list/${Uri.encode(id)}") }) }
-                            }
+                            composable("lists") { ListsScreen() }
                             composable("memory") { MemoryScreen() }
                             composable("reminders") { RemindersScreen(onBack = { nav.popBackStack() }) }
                             composable(
