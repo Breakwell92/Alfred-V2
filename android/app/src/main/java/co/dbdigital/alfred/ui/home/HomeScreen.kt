@@ -229,18 +229,21 @@ private fun NextUpCard(
             )
             Text(next.detail, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The primary button keeps its natural width so "Remind me at 15:55" gets the rest and stays on one
+        // line; both buttons share the taller height if a large font scale still wraps one.
+        val at = next.remindAt
+        val showRemind = at != null && canRemind
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryButton(
                 if (next.videoLink != null) "Join call" else "Open",
                 onClick = { onPrimary(next) },
-                modifier = Modifier.weight(1f),
+                modifier = (if (showRemind) Modifier else Modifier.weight(1f)).fillMaxHeight(),
             )
-            val at = next.remindAt
-            if (at != null && canRemind) {
+            if (showRemind) {
                 SecondaryButton(
-                    "Remind me at ${hhmm(at)}",
+                    "Remind me at ${hhmm(at!!)}",
                     onClick = { onRemind(next) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
         }

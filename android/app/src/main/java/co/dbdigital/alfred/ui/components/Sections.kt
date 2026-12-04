@@ -1,6 +1,7 @@
 package co.dbdigital.alfred.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,20 +34,25 @@ fun SectionHeader(
     val colors = AlfredTheme.colors
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
+        // Centred, so the action's 44dp touch target doesn't lift its text above the title's line.
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = colors.text)
         if (action != null) {
-            Text(
-                action,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = colors.accent,
+            Box(
                 modifier = Modifier
                     .defaultMinSize(minHeight = 44.dp)
-                    .then(if (onAction != null) Modifier.clickable(onClick = onAction) else Modifier)
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
-            )
+                    .then(if (onAction != null) Modifier.clickable(role = Role.Button, onClick = onAction) else Modifier)
+                    .padding(start = 12.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    action,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = colors.accent,
+                )
+            }
         }
     }
 }
