@@ -22,11 +22,11 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import co.dbdigital.alfred.AlfredTheme
 import co.dbdigital.alfred.assistant.overlay.OverlayContent
 import co.dbdigital.alfred.assistant.overlay.OverlayState
 import co.dbdigital.alfred.assistant.overlay.OverlayUi
 import co.dbdigital.alfred.lists.ListSyncTrigger
+import co.dbdigital.alfred.ui.theme.AlfredTheme
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

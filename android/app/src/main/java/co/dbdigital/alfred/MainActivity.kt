@@ -4,11 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -36,6 +38,8 @@ import co.dbdigital.alfred.ui.people.PeopleScreen
 import co.dbdigital.alfred.ui.people.PersonDetailScreen
 import co.dbdigital.alfred.ui.reminders.RemindersScreen
 import co.dbdigital.alfred.ui.settings.SettingsScreen
+import co.dbdigital.alfred.ui.theme.AlfredTheme
+import co.dbdigital.alfred.ui.theme.DarkAlfredColors
 import dagger.hilt.android.AndroidEntryPoint
 
 private data class Tab(val route: String, val label: String)
@@ -49,6 +53,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val barColor = DarkAlfredColors.background.toArgb()
+        enableEdgeToEdge(SystemBarStyle.dark(barColor), SystemBarStyle.dark(barColor))
         // Only a fresh launch honours the extra; a recreation (rotation, theme) must not bounce back.
         if (savedInstanceState == null) requestedTab = tabFrom(intent)
         intent?.removeExtra(ReminderNotifier.EXTRA_OPEN_TAB)
@@ -131,9 +137,4 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun tabFrom(intent: Intent?): String? = intent?.getStringExtra(ReminderNotifier.EXTRA_OPEN_TAB)
-}
-
-@Composable
-fun AlfredTheme(content: @Composable () -> Unit) {
-    MaterialTheme(content = content)
 }
