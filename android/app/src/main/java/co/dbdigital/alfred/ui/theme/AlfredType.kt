@@ -45,12 +45,20 @@ private fun body(size: Int) = TextStyle(
     lineHeight = (size * 1.45f).sp,
 )
 
+private val Base = Typography()
+
+// Every M3 style is set explicitly so none falls back to Roboto: Space Grotesk for
+// display/headline/title, Inter for body/label. Sizes not named in the design keep M3's defaults.
 val AlfredTypography = Typography(
+    displayLarge = Base.displayLarge.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold),
+    displayMedium = Base.displayMedium.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold),
     displaySmall = heading(28),
+    headlineLarge = Base.headlineLarge.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold),
     headlineMedium = heading(28),
+    headlineSmall = Base.headlineSmall.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold),
     titleLarge = heading(22),
     titleMedium = heading(17),
-    titleSmall = body(14).copy(fontWeight = FontWeight.Medium),
+    titleSmall = heading(14).copy(fontWeight = FontWeight.Medium),
     bodyLarge = body(15),
     bodyMedium = body(14),
     bodySmall = body(13),
