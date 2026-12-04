@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alfred · Tools</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050605}
+a{color:#44D62C;text-decoration:none}a:hover{color:#6BE852}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A0B0A; color: #F2F5F2; font-family: Inter, system-ui, sans-serif; box-sizing: border-box">
+  <div style="padding: 16px 20px 104px; display: flex; flex-direction: column; gap: 18px">
+
+    <a href="Main.dc.html" style="align-self: flex-start; min-height: 44px; margin-left: -6px; display: inline-flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; color: #C9D0C9">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Home</a>
+
+    <header style="display: flex; flex-direction: column; gap: 4px; margin-top: -8px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">Tools</h1>
+      <p style="margin: 0; font-size: 14px; color: #8E968E">What Alfred can reach, and how.</p>
+    </header>
+
+    <section aria-label="Assistant" style="border-radius: 20px; background: #121412; border: 1px solid #1E221E; padding: 0 16px">
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 52px; border-bottom: 1px solid #1A1D1A">
+        <span style="font-size: 14px; color: #8E968E">Model</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500">Claude
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A524A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 52px; border-bottom: 1px solid #1A1D1A">
+        <span style="font-size: 14px; color: #8E968E">Alfred server</span>
+        <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500">
+          <span style="width: 8px; height: 8px; border-radius: 4px; background: {{accent}}; box-shadow: 0 0 0 4px {{accentSoft}}"></span>Online · local</span>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 52px">
+        <span style="font-size: 14px; color: #8E968E">Speech</span>
+        <span style="font-size: 15px; font-weight: 500">Android built-in</span>
+      </div>
+    </section>
+
+    <section aria-label="Connections" style="display: flex; flex-direction: column">
+      <h2 style="margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: #8E968E">CONNECTIONS</h2>
+      <sc-for list="{{tools}}" as="t" hint-placeholder-count="6">
+        <div style="display: flex; align-items: center; gap: 14px; min-height: 60px; border-bottom: 1px solid #161916">
+          <span style="width: 38px; height: 38px; flex-shrink: 0; border-radius: 12px; background: #1A1D1A; color: #C9D0C9; display: flex; align-items: center; justify-content: center; font: 600 13px 'Space Grotesk', sans-serif">{{t.mono}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 15px; font-weight: 500">{{t.name}}</span>
+            <span style="font-size: 12px; color: #8E968E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.sub}}</span>
+          </span>
+          <sc-if value="{{t.connected}}" hint-placeholder-val="{{ true }}">
+            <span style="padding: 4px 10px; border-radius: 999px; background: {{accentSoft}}; color: {{accent}}; font-size: 12px; font-weight: 600">{{t.status}}</span>
+          </sc-if>
+          <sc-if value="{{t.off}}" hint-placeholder-val="{{ false }}">
+            <button style="min-height: 36px; padding: 0 14px; border-radius: 12px; border: 1px solid #2E342E; background: transparent; color: #F2F5F2; font: 600 13px Inter, sans-serif">Connect</button>
+          </sc-if>
+        </div>
+      </sc-for>
+    </section>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: #0D0F0D; border-top: 1px solid #1C201C; display: flex; align-items: flex-start; justify-content: space-around; padding: 10px 6px 0; box-sizing: border-box">
+    <a href="Main.dc.html" aria-current="page" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: {{accent}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Lists.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Lists</a>
+    <a href="Overlay.dc.html" aria-label="Talk to Alfred" style="width: 58px; height: 58px; margin-top: -24px; border-radius: 29px; background: {{accent}}; color: #0A0B0A; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 6px #0A0B0A, 0 0 24px {{accentLine}}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></a>
+    <a href="People.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>People</a>
+    <a href="Memory.dc.html" style="width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #7E877E">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>Memory</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#44D62C","options":["#44D62C","#00E676","#B6FF3B","#2CD6A0"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.accent ?? '#44D62C';
+    const n = parseInt(a.slice(1), 16);
+    const rgb = (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    const raw = [
+      ['Ca', 'Google Calendar', 'Read and add events', 'Connected'],
+      ['Al', 'Alarms', 'On this phone', 'On device'],
+      ['Sp', 'Spotify', 'Search and play on any device', 'Connected'],
+      ['HA', 'Home Assistant', 'Hue · SmartThings · PS5 · Plex', 'Connected'],
+      ['Ar', 'ArrHub', 'Films and TV via Alfred server', 'Connected'],
+      ['Sl', 'Slack', 'Read and send messages', null]
+    ];
+    const tools = raw.map((t) => ({ mono: t[0], name: t[1], sub: t[2], status: t[3] || '', connected: !!t[3], off: !t[3] }));
+    return { accent: a, accentSoft: 'rgba(' + rgb + ',0.12)', accentLine: 'rgba(' + rgb + ',0.32)', tools: tools };
+  }
+}
+</script>
+</body>
+</html>

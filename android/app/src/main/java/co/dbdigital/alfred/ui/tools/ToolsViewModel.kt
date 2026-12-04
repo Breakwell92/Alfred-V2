@@ -1,4 +1,4 @@
-package co.dbdigital.alfred.ui.settings
+package co.dbdigital.alfred.ui.tools
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,9 +16,11 @@ import co.dbdigital.alfred.speech.VoiceOption
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
 import co.dbdigital.alfred.tools.local.calendar.CalendarInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -26,8 +28,18 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import javax.inject.Inject
 
+enum class ServerState { NOT_SET_UP, CHECKING, ONLINE, OFFLINE }
+
+/** [pingResult] null means the check is still running. */
+fun serverState(url: String?, token: String?, pingResult: Boolean?): ServerState = when {
+    url.isNullOrBlank() || token.isNullOrBlank() -> ServerState.NOT_SET_UP
+    pingResult == null -> ServerState.CHECKING
+    pingResult -> ServerState.ONLINE
+    else -> ServerState.OFFLINE
+}
+
 @HiltViewModel
-class SettingsViewModel @Inject constructor(
+class ToolsViewModel @Inject constructor(
     private val repo: SettingsRepository,
     private val calendars: CalendarGateway,
     private val speech: AndroidSpeechOutput,
@@ -56,6 +68,7 @@ class SettingsViewModel @Inject constructor(
         repo.setApiKey(key)
         if (!key.isNullOrBlank()) extraction.resume()
     }
+    fun setUserName(name: String?) = viewModelScope.launch { repo.setUserName(name) }
     fun setModel(model: String) = viewModelScope.launch { repo.setModel(model) }
     fun setEffort(effort: Effort) = viewModelScope.launch { repo.setEffort(effort) }
 
@@ -98,22 +111,49 @@ class SettingsViewModel @Inject constructor(
             .onFailure { serverStatus.value = it.message }
     }
 
+    /** Whether the saved server answered the latest ping; null while checking. */
+    val serverPing = MutableStateFlow<Boolean?>(null)
+
+    private var pingJob: Job? = null
+
+    /**
+     * Pings the saved server. Call again whenever the saved address or token changes: the
+     * previous check is cancelled, so a slow stale answer can't overwrite a newer one.
+     */
+    fun checkServer() {
+        pingJob?.cancel()
+        serverPing.value = null
+        pingJob = viewModelScope.launch {
+            val s = repo.settings.first()
+            val url = s.serverUrl
+            val token = s.serverToken
+            if (url.isNullOrBlank() || token.isNullOrBlank()) return@launch
+            val base = normaliseServerUrl(url).getOrElse { serverPing.value = false; return@launch }
+            serverPing.value = ping(base, token).first
+        }
+    }
+
+    /** Pings the server; the pair is whether it answered, and the message to show for the outcome. */
+    private suspend fun ping(base: String, token: String): Pair<Boolean, String> {
+        val client = HttpMcpClient(base, token.trim(), http)
+        return try {
+            val result = client.callTool("ping", JsonObject(emptyMap()))
+            if (!result.isError && result.content.firstOrNull() == "pong") true to "Connected"
+            else false to "Couldn't connect: ${result.content.joinToString(" ").ifBlank { "unexpected reply" }}"
+        } catch (e: McpAuthException) {
+            false to "Token rejected"
+        } catch (e: IOException) {
+            false to "Couldn't connect: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            client.close()
+        }
+    }
+
     /** Calls the server's ping tool with the given (unsaved) URL and token. */
     fun testConnection(url: String, token: String) = viewModelScope.launch {
         val base = normaliseServerUrl(url).getOrElse { serverStatus.value = it.message; return@launch }
         if (token.isBlank()) { serverStatus.value = "Enter the server token"; return@launch }
         serverStatus.value = "Testing…"
-        val client = HttpMcpClient(base, token.trim(), http)
-        serverStatus.value = try {
-            val result = client.callTool("ping", JsonObject(emptyMap()))
-            if (!result.isError && result.content.firstOrNull() == "pong") "Connected"
-            else "Couldn't connect: ${result.content.joinToString(" ").ifBlank { "unexpected reply" }}"
-        } catch (e: McpAuthException) {
-            "Token rejected"
-        } catch (e: IOException) {
-            "Couldn't connect: ${e.message ?: e.javaClass.simpleName}"
-        } finally {
-            client.close()
-        }
+        serverStatus.value = ping(base, token).second
     }
 }

@@ -2,9 +2,13 @@ package co.dbdigital.alfred.remote
 
 import android.util.Log
 import co.dbdigital.alfred.data.SettingsRepository
+import co.dbdigital.alfred.tools.Draft
+import co.dbdigital.alfred.tools.Prepared
+import co.dbdigital.alfred.tools.READ_BACK_QUESTION
 import co.dbdigital.alfred.tools.ToolDefinition
 import co.dbdigital.alfred.tools.ToolResult
 import co.dbdigital.alfred.tools.ToolSource
+import co.dbdigital.alfred.tools.withStop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,7 +26,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.io.IOException
 
 /**
@@ -119,6 +129,45 @@ class McpToolSource(
         }
     }
 
+    /**
+     * Asks the server's hidden `preview_email` tool how [name] would send with [args]. The read-back is
+     * built from the server's resolved recipient, subject and body. Any failure means nothing is sent.
+     * Never logs the args, preview or body.
+     */
+    override suspend fun prepare(name: String, args: JsonObject): Prepared {
+        val c = client ?: return UNREACHABLE
+        val result = try {
+            withTimeout(CALL_TIMEOUT_MS) {
+                c.callTool(PREVIEW_TOOL, buildJsonObject {
+                    put("tool", name)
+                    put("args", args)
+                })
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Server preview timed out")
+            return UNREACHABLE
+        } catch (e: IOException) {
+            Log.w(TAG, "Server preview failed: ${e.javaClass.simpleName}")
+            return UNREACHABLE
+        }
+        val text = result.content.joinToString("\n")
+        if (result.isError) return Prepared.Refused(text.ifBlank { UNREACHABLE.message })
+        val json = try {
+            Json.parseToJsonElement(text) as? JsonObject
+        } catch (e: SerializationException) {
+            null
+        }
+        val kind = json?.str("kind")
+        val recipient = json?.str("recipient")
+        val body = json?.str("body")
+        if (kind == null || recipient == null || body == null) return UNREACHABLE
+        val subject = json.str("subject")
+        return Prepared.Ready(Draft(kind, recipient, subject, body, emailReadBack(kind, recipient, subject, body)), args)
+    }
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
     /** Returns whether a remote call was answered since the last consume, and clears the flag. */
     fun consumeUsedListTool(): Boolean = _usedListTool.getAndUpdate { false }
 
@@ -175,9 +224,33 @@ class McpToolSource(
         val NO_ANSWER = ToolResult(listOf("The Alfred server didn't answer."), isError = true)
         val TOKEN_REJECTED =
             ToolResult(listOf("The Alfred server rejected Alfred's token. Check it in Settings."), isError = true)
+        private const val PREVIEW_TOOL = "preview_email"
+        private val UNREACHABLE = Prepared.Refused("I couldn't reach the server, so I haven't sent it.")
         private const val TAG = "Alfred/Remote"
 
         /** Server tools that change reminders; the phone syncs straight after one so it can plan the alarm. */
         private val REMINDER_WRITE_TOOLS = setOf("add_reminder", "cancel_reminder", "snooze_reminder")
     }
+}
+
+/** Longest display name or subject spoken in a read-back; the draft card still shows them in full. */
+private const val SPOKEN_FIELD_MAX = 120
+
+private val NAMED_ADDRESS = Regex("^(.*?)\\s*<([^<>]+)>$")
+
+private fun capped(s: String) = if (s.length <= SPOKEN_FIELD_MAX) s else s.take(SPOKEN_FIELD_MAX).trimEnd() + "…"
+
+/**
+ * The spoken read-back for an email or reply: "Name, address" (not "Name <address>"), the subject only when
+ * there is one, then the whole body. Display name and subject are capped at [SPOKEN_FIELD_MAX] characters.
+ */
+internal fun emailReadBack(kind: String, recipient: String, subject: String?, body: String): String {
+    val who = NAMED_ADDRESS.find(recipient.trim())?.let { m ->
+        val name = m.groupValues[1].trim().trim('"').trim()
+        val address = m.groupValues[2].trim()
+        if (name.isEmpty()) address else "${capped(name)}, $address"
+    } ?: recipient.trim()
+    val lead = if (kind == "Reply") "Reply to" else kind
+    val about = subject?.trim()?.takeIf { it.isNotEmpty() }?.let { ", subject ${capped(it)}" }.orEmpty()
+    return "$lead $who$about: ${withStop(body)} $READ_BACK_QUESTION"
 }

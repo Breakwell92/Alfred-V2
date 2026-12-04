@@ -42,6 +42,26 @@ class ToolRegistryTest {
     }
 
     @Test
+    fun confirmableToolOnlyRunsThroughTheConfirmedPath() = runTest {
+        val called = mutableListOf<String>()
+        val source = object : ToolSource {
+            override val id = "s"
+            override suspend fun listTools() =
+                listOf(ToolDefinition("send_x", "send", buildJsonObject { }, requiresConfirmation = true))
+            override suspend fun callTool(name: String, args: JsonObject): ToolResult {
+                called += name
+                return ToolResult(listOf("Sent"))
+            }
+        }
+        val registry = ToolRegistry(listOf(source))
+        val plain = registry.call("send_x", buildJsonObject { })
+        assertTrue(plain.isError)
+        assertTrue(called.isEmpty())
+        assertEquals(listOf("Sent"), registry.callConfirmed("send_x", buildJsonObject { }).content)
+        assertEquals(listOf("send_x"), called)
+    }
+
+    @Test
     fun unknownToolIsErrorResult() = runTest {
         val result = registryOf().call("nope", buildJsonObject { })
         assertTrue(result.isError)

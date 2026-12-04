@@ -34,6 +34,8 @@ data class AlfredSettings(
     val serverToken: String? = null,
     /** Days before a birthday for the heads-up notification (0 = off). */
     val birthdayHeadsUpDays: Int = DEFAULT_HEADS_UP_DAYS,
+    /** First name used in Home's greeting; null when unset. */
+    val userName: String? = null,
 )
 
 const val DEFAULT_HEADS_UP_DAYS = 7
@@ -53,6 +55,7 @@ class SettingsRepository(
             serverUrl = p[SERVER_URL],
             serverToken = p[SERVER_TOKEN]?.let { decryptOrNull(it, "server token") },
             birthdayHeadsUpDays = (p[HEADS_UP_DAYS] ?: DEFAULT_HEADS_UP_DAYS).coerceIn(0, MAX_HEADS_UP_DAYS),
+            userName = p[USER_NAME],
         )
     }
 
@@ -98,6 +101,11 @@ class SettingsRepository(
         dataStore.edit { if (name.isNullOrBlank()) it.remove(VOICE) else it[VOICE] = name }
     }
 
+    suspend fun setUserName(name: String?) {
+        val trimmed = name?.trim()
+        dataStore.edit { if (trimmed.isNullOrEmpty()) it.remove(USER_NAME) else it[USER_NAME] = trimmed }
+    }
+
     /**
      * Saves the server URL (expected already normalised) and token; blank values clear them.
      * A different URL resets the lists sync position so the next sync pulls everything from
@@ -124,6 +132,7 @@ class SettingsRepository(
         private val VOICE = stringPreferencesKey("voice_name")
         private val SERVER_URL = stringPreferencesKey("server_url")
         private val HEADS_UP_DAYS = intPreferencesKey("birthday_heads_up_days")
+        private val USER_NAME = stringPreferencesKey("user_name")
         private val SERVER_TOKEN = stringPreferencesKey("server_token")
     }
 }

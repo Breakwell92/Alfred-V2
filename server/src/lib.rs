@@ -4,6 +4,8 @@ pub mod birthdays;
 pub mod config;
 pub mod db;
 pub mod facts;
+pub mod gmail;
+pub mod google;
 pub mod matching;
 pub mod mcp;
 pub mod people;
@@ -26,6 +28,8 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub token: Arc<str>,
     pub tz: chrono_tz::Tz,
+    /// Gmail, when a Google client is configured; the tools say so when it isn't.
+    pub gmail: Option<Arc<dyn gmail::GmailApi>>,
 }
 
 /// Source of "now" in epoch ms for the MCP tools; tests pin it.
@@ -38,7 +42,10 @@ pub fn app(state: AppState) -> Router {
 pub fn app_with_clock(state: AppState, clock: Clock) -> Router {
     let protected = Router::new()
         .route("/api/sync", get(api::get_sync).post(api::post_sync))
-        .nest_service("/mcp", mcp::service(state.pool.clone(), state.tz, clock))
+        .nest_service(
+            "/mcp",
+            mcp::service(state.pool.clone(), state.tz, clock, state.gmail.clone()),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,

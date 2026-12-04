@@ -18,6 +18,8 @@ Config comes from `.env` (git-ignored):
 | `ALFRED_BIND` | `127.0.0.1:8787` | Listen address (keep it on loopback) |
 | `ALFRED_TOKEN` | none, required | Bearer token, at least 32 characters |
 | `ALFRED_DATABASE` | `data/alfred.db` | SQLite file; the folder is created if missing |
+| `GOOGLE_CLIENT_ID` | none | Gmail (optional): OAuth client ID, see [Gmail](#gmail) |
+| `GOOGLE_CLIENT_SECRET` | none | Gmail (optional): OAuth client secret |
 
 Generate a token with:
 
@@ -51,6 +53,43 @@ Alfred reaches these over MCP at `/mcp`:
 - Lists: `list_lists`, `create_list`, `add_item`, `list_items`, `complete_item`, `remove_item`
 - People: `add_person`, `update_person`, `find_person`, `list_people`, `add_gift_idea`, `list_gift_ideas`, `mark_gift_bought`
 - Facts: `remember_fact`, `recall_fact`, `forget_fact`, `list_facts`
+- Reminders: `add_reminder`, `list_reminders`, `cancel_reminder`, `snooze_reminder`, `upcoming_birthdays`
+- Gmail: `list_emails`, `read_email`, `reply_email`, `send_email`, and the hidden `preview_email`. The two send tools are marked `_meta: {"alfred/requiresConfirmation": true}`, so the phone reads the email back and sends only after Dan says yes. `preview_email` (marked `"alfred/hidden": true`) is never offered to Claude; the phone calls it to build that read-back.
+
+## Gmail
+
+Alfred reads and sends Dan's Gmail through the server. Until it is set up, the Gmail tools answer "Gmail isn't connected. Run google-login on the Mac."
+
+### Google Cloud (once)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project (e.g. "Alfred") and turn on the **Gmail API** (APIs & Services → Library → Gmail API → Enable).
+2. Google Auth Platform → **Branding**: fill in the app name and your email. **Audience**: user type **External**, then **Publish app** so its status is **In production**. (In "Testing" the sign-in expires after 7 days. There's no need to submit for verification.)
+3. Google Auth Platform → **Data Access** → Add or remove scopes: add `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.send`.
+4. Google Auth Platform → **Clients** → Create client → Application type **Desktop app**. Copy the client ID and secret.
+5. Put them in `server/.env`:
+
+   ```sh
+   GOOGLE_CLIENT_ID=<client id>
+   GOOGLE_CLIENT_SECRET=<client secret>
+   ```
+
+### Sign in (once, and again if Google ever drops the sign-in)
+
+Build the release binary, then from `server/`:
+
+```sh
+./target/release/alfred-server google-login
+```
+
+A browser window opens on the Mac. Choose your Google account. Google warns "Google hasn't verified this app": click **Advanced** → **Go to Alfred (unsafe)** (it's your own app), then allow both Gmail permissions. The terminal prints "Gmail connected as <your address>." The refresh token is stored in the server's database (never synced to the phone, never logged). Running `google-login` again replaces it.
+
+Restart the server after setting the `.env` keys (the sign-in itself doesn't need a restart).
+
+What Alfred can do:
+
+- `list_emails`: unread mail in the Primary inbox from the last 3 days (at most 10), or any Gmail search ("from:kate", "subject:invoice").
+- `read_email`: one email as plain text, cut to about 2,000 characters.
+- `reply_email` / `send_email`: plain text from your address, only after you say yes to the read-back. A reply stays in the same thread. `send_email` needs an email address; Alfred gets one from your contacts or from an email it has read.
 
 ## Updating the server
 

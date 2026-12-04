@@ -88,6 +88,34 @@ class HttpMcpClientTest {
         assertEquals("Bearer tok", list.getHeader("Authorization"))
     }
 
+    private suspend fun listWith(toolsJson: String): List<co.dbdigital.alfred.tools.ToolDefinition> {
+        server.enqueue(initOk())
+        server.enqueue(accepted())
+        server.enqueue(json("""{"jsonrpc":"2.0","id":1,"result":{"tools":[$toolsJson]}}"""))
+        return client.listTools()
+    }
+
+    @Test fun metaMarksConfirmation() = runBlocking {
+        val t = listWith("""{"name":"do_it","description":"d","inputSchema":{"type":"object"},"_meta":{"alfred/requiresConfirmation":true}}""").single()
+        assertTrue(t.requiresConfirmation)
+        assertFalse(t.hidden)
+    }
+
+    @Test fun metaMarksHidden() = runBlocking {
+        val t = listWith("""{"name":"preview_email","description":"d","inputSchema":{"type":"object"},"_meta":{"alfred/hidden":true}}""").single()
+        assertTrue(t.hidden)
+        assertFalse(t.requiresConfirmation)
+    }
+
+    @Test fun sendEmailWithoutMarkerStillConfirmed() = runBlocking {
+        val tools = listWith(
+            """{"name":"send_email","description":"d","inputSchema":{"type":"object"}},""" +
+                """{"name":"reply_email","description":"d","inputSchema":{"type":"object"}},""" +
+                """{"name":"read_email","description":"d","inputSchema":{"type":"object"}}""",
+        )
+        assertEquals(listOf(true, true, false), tools.map { it.requiresConfirmation })
+    }
+
     @Test fun parsesSseResponse() = runBlocking {
         server.enqueue(sse("data: {\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"alfred\",\"version\":\"0.1.0\"}}}\n\n", "s1"))
         server.enqueue(accepted())

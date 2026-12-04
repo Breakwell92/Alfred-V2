@@ -86,11 +86,20 @@ class RemindersViewModelTest {
 
         val rows = await { vm().rows.first { it.size == 3 } }.associateBy { it.id }
 
-        assertEquals("Today 09:00", rows.getValue("A").whenLabel)
+        assertEquals("Wed 2 Dec · 09:00", rows.getValue("A").whenLabel)
         assertNull(rows.getValue("A").repeatLabel)
-        assertEquals("Tomorrow 16:00", rows.getValue("B").whenLabel)
-        assertEquals("Sun 14 Mar 09:00", rows.getValue("C").whenLabel)
-        assertEquals("Weekly", rows.getValue("C").repeatLabel)
+        assertEquals("Thu 3 Dec · 16:00", rows.getValue("B").whenLabel)
+        assertEquals("Sun 14 Mar · 09:00", rows.getValue("C").whenLabel)
+        assertEquals("weekly", rows.getValue("C").repeatLabel)
+    }
+
+    @Test fun oneOff_hasNoRepeatSuffix() {
+        seed(reminder("A", "call mum", "2026-12-03T16:00", repeat = "none"))
+
+        val row = await { vm().rows.first { it.size == 1 } }.single()
+
+        assertNull(row.repeatLabel)
+        assertEquals("Thu 3 Dec · 16:00", listOfNotNull(row.whenLabel, row.repeatLabel).joinToString(" · "))
     }
 
     @Test fun emptyMessage() {
@@ -116,8 +125,8 @@ class RemindersViewModelTest {
 
         vm.tap("A")
 
-        val r = await { vm.rows.first { it.single().whenLabel != "Tue 1 Dec 09:00" } }.single()
-        assertEquals("Tue 8 Dec 09:00", r.whenLabel)
+        val r = await { vm.rows.first { it.single().whenLabel != "Tue 1 Dec · 09:00" } }.single()
+        assertEquals("Tue 8 Dec · 09:00", r.whenLabel)
         assertEquals(false, r.overdue)
         val stored = await { repo.get("A") }!!
         assertEquals("2026-12-08T09:00", stored.dueLocal)
@@ -131,7 +140,7 @@ class RemindersViewModelTest {
 
         vm.tap("A")
 
-        await { vm.rows.first { it.single().whenLabel == "Fri 4 Dec 09:00" } }
+        await { vm.rows.first { it.single().whenLabel == "Fri 4 Dec · 09:00" } }
         assertEquals("2026-12-04T09:00", await { repo.get("A") }!!.dueLocal)
     }
 

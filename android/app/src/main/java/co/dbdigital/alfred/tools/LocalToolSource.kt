@@ -13,4 +13,7 @@ class LocalToolSource @Inject constructor(
 
     override suspend fun callTool(name: String, args: JsonObject): ToolResult =
         byName[name]?.call(args) ?: ToolResult(listOf("Unknown tool: $name"), isError = true)
+
+    override suspend fun prepare(name: String, args: JsonObject): Prepared =
+        (byName[name] as? ConfirmableTool)?.prepare(args) ?: Prepared.Refused("That can't be confirmed.")
 }

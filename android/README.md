@@ -98,6 +98,44 @@ The bottom bar gains a Reminders tab.
 - All reminder times are Europe/London, whatever the phone's zone.
 - Setup: rebuild and restart the server (`cd server && ~/.cargo/bin/cargo run --release`; migrations run on start), install the app, then allow Notifications when asked on first open (or from the home screen) and, if asked, Exact alarms.
 
+## Texts (M5)
+
+Alfred can read recent texts and send a text by voice. It is not the default SMS app and doesn't become one; texts it sends show in Samsung Messages as normal.
+
+- Because Alfred is sideloaded, Android blocks the SMS permissions until you allow restricted settings: Settings → Apps → Alfred (App info) → ⋮ (top right) → Allow restricted settings, and confirm.
+- Then on Alfred's home screen tap **Allow texts** on the Texts row and allow SMS and Contacts. If the dialog doesn't appear, the button opens App info: Permissions → SMS → Allow, and Contacts → Allow.
+- "Any new texts?" reads up to 10 unread texts from the last 7 days, newest first, with the contact's name (or "unknown sender" and the number). Reading never marks texts as read.
+- Limitation: Alfred reads SMS only. RCS chats (Samsung Messages chat features, shown as "Chat" or with a typing indicator) aren't visible to apps, so they're never read out, and "No unread SMS texts" doesn't mean there are no messages.
+- Without the Contacts permission Alfred says "I don't have permission to read your contacts", rather than "I can't find" someone; texts are still read, labelled by number.
+- "Text Kate I'm running late": Alfred reads back who it's going to in full (name and "mobile" or "phone", or the number) and the whole message, e.g. "Text Kate Smith, mobile: I'm running late. Shall I send that?", then sends only when you say yes. "No", silence twice, or tapping the card means it isn't sent. If the read-back couldn't be spoken to the end, Alfred doesn't listen for an answer and nothing is sent.
+- If Android won't let Alfred send directly, it opens Messages with the text filled in so you can tap send.
+
+## Email (M5)
+
+Alfred reads and sends Gmail through the server. Set it up on the Mac first: see "Gmail" in `server/README.md` (Google Cloud client, `.env` keys, `google-login`), then rebuild and restart the server.
+
+- "Anything important in my email?" summarises unread mail in the Primary inbox from the last 3 days.
+- "Reply to Kate's email saying …" or "Email Kate …": Alfred reads back who it's going to (name and address), the subject (if there is one) and the whole email, then sends only when you say yes, exactly like texts. Very long names and subjects are cut short in the spoken read-back; the card on screen shows them in full.
+- If Gmail isn't set up, Alfred says "Gmail isn't connected. Run google-login on the Mac."
+
+## Look and feel
+
+Alfred is dark only. The theme code is in `app/src/main/java/co/dbdigital/alfred/ui/theme/`:
+
+- `AlfredColors.kt` holds the colour tokens (`DarkAlfredColors`) and the `LocalAlfredColors` CompositionLocal.
+- `AlfredType.kt` holds the type scale.
+- `AlfredTheme.kt` provides both and wraps `MaterialTheme`.
+
+The core tokens map onto an M3 `darkColorScheme`. Tokens M3 has no slot for (surface2, hairline, accentSoft, accentLine, textFaint, navInactive and so on) are read through `AlfredTheme.colors`. M3 primaryContainer, secondary and tertiary are neutral on purpose.
+
+Fonts are bundled, not downloaded: Space Grotesk (headings and numbers) and Inter (everything else), as variable TTFs in `res/font`. Their OFL licence is in `assets/licenses`.
+
+Shared components (buttons, cards, list rows, section headers, glance tiles, text field, nav bar) live in `ui/components`. Use them rather than stock M3 widgets.
+
+Green (accent) is used only on the primary button, the mic, the active nav item, live indicators, links and a focused text field.
+
+DEV-140 (the theme picker) changes themes in `AlfredTheme()`. It currently hard-codes `val colors = DarkAlfredColors`, then provides it through `LocalAlfredColors` and converts it with the private `AlfredColors.toMaterialScheme()`. A picker would replace that line with the chosen `AlfredColors` (for example a parameter), and the colour scheme follows from it. `MainActivity` also reads `DarkAlfredColors.background` for the system bar colour, so that needs the same change.
+
 ## Architecture
 
 Source is under `app/src/main/java/co/dbdigital/alfred/`:
@@ -261,3 +299,63 @@ Claude also limits strict mode to 20 strict tools and 24 optional parameters (pr
 - [ ] Fresh install/update: the notification permission is asked on first open.
 - [ ] Settings → Battery → Alfred → Unrestricted (Samsung sleeping apps can delay alarms).
 - [ ] Snooze a reminder by voice before it fires: it shows once, at the snooze time.
+
+## M5 acceptance checklist
+
+### M5 SMS device checks
+- [ ] App info → ⋮ → Allow restricted settings, then Allow texts on the home checklist grants SMS and Contacts; the Texts row shows ✓.
+- [ ] "Any new texts?": Alfred reads unread texts with names (or numbers) and times; they are still unread in Samsung Messages afterwards.
+- [ ] "Read my texts from <someone>": only that person's texts are read.
+- [ ] "Text <someone> …": Alfred reads back the name, "mobile" (or "phone" for a landline) and the whole message, ending "Shall I send that?".
+- [ ] Have someone send you an RCS chat message (Samsung Messages shows it as a chat) and an ordinary SMS: "Any new texts?" reads the SMS only, as documented. If nothing but RCS chats are unread, Alfred says "No unread SMS texts in the last 7 days."
+- [ ] Turn off Contacts permission for Alfred, then "Text Kate …": Alfred says it doesn't have permission to read your contacts (not "I can't find Kate"). Turn it back on.
+- [ ] Tap the card during the send after saying yes: the text still sends and Alfred says "Sent."
+- [ ] During the read-back, ask for a change by voice ("change it to say seven instead"): a new read-back with the change.
+- [ ] Say yes: Alfred says "Sent." and the text shows in Samsung Messages in that conversation.
+- [ ] Say "no": nothing is sent. Stay silent twice: Alfred says "I haven't sent it." and nothing is sent.
+- [ ] "Text Kate …" with two Kates: Alfred asks which one and sends nothing.
+- [ ] "Text <your own number> …" said as digits: the read-back says the number as given, and yes sends it to you.
+- [ ] Airplane mode on, send a text and say yes: Alfred says it didn't send (or couldn't confirm it went), not "Sent."
+
+### M5 Gmail device checks
+- [ ] Set up Gmail on the Mac (`server/README.md` → Gmail), rebuild and restart the server, and run `./target/release/alfred-server google-login` from `server/`: the browser sign-in finishes and the terminal says it's done.
+- [ ] Before signing in (or with the `.env` keys removed), "Anything important in my email?": Alfred says "Gmail isn't connected. Run google-login on the Mac."
+- [ ] "Anything important in my email?": Alfred summarises your unread Primary mail from the last 3 days.
+- [ ] "Read me the email from <someone>": Alfred reads the sender, subject and body.
+- [ ] "Reply to that saying …": Alfred reads back "Reply to <name and address>, subject Re: …" and the whole reply; say yes and the reply shows in Gmail in the same thread.
+- [ ] "Email <someone> about …": Alfred finds their address in your contacts and reads back the address, subject and body; say "no" and nothing is sent (check Gmail's Sent folder).
+- [ ] Ask for a change during an email read-back: a new read-back with the change; then yes sends the changed email.
+
+## DEV-147 device checklist
+
+Dark theme restyle. Run on Dan's S25 with the debug build. Artboards are in `docs/superpowers/specs/designs/dev-147/`.
+
+### Screens against their artboards
+- [ ] Home matches `Main.dc.html` (colours, type, spacing, nav bar).
+- [ ] Lists matches `Lists.dc.html` (colours, type, spacing, nav bar).
+- [ ] People matches `People.dc.html` (colours, type, spacing, nav bar).
+- [ ] Memory matches `Memory.dc.html` (colours, type, spacing, nav bar).
+- [ ] Person matches `Person.dc.html`; no nav bar, back arrow works.
+- [ ] Tools matches `Tools.dc.html`; no nav bar, back arrow works.
+- [ ] Reminders (no artboard) uses the same header, rows and colours as Person; no nav bar, back arrow works.
+
+### Overlay states
+- [ ] Listening matches `Overlay.dc.html`, and the waveform moves with your voice.
+- [ ] Speaking matches `Overlay-Reply.dc.html`.
+- [ ] Draft (a text or email read-back) matches `Overlay-Action.dc.html`, without Undo.
+- [ ] Thinking (no artboard) shows the thinking state in the same panel.
+- [ ] Error (no artboard) shows the error in red; tapping retries.
+
+### Behaviour
+- [ ] The mic in the bar opens the overlay.
+- [ ] Next up on Home: Open opens the item, Join call opens the video link, Remind me sets a reminder.
+- [ ] Tap a reminder notification, then press back: you land on Home.
+- [ ] Existing features still work: add and delete list items, edit people, gift ideas, facts, every setting.
+
+### Accessibility
+- [ ] Set font scale to 1.3x: no screen or overlay state clips text.
+- [ ] TalkBack reads a name for every icon button (Tools, mic, back, nav items).
+- [ ] TalkBack reads list check circles and filter chips with their state.
+- [ ] Touch targets feel at least 44dp, including list check circles, filter chips and back buttons.
+- [ ] Muted and faint text is readable on every background.
+- [ ] Green appears only on the primary button, mic, active nav item, live indicators, links and a focused text field.

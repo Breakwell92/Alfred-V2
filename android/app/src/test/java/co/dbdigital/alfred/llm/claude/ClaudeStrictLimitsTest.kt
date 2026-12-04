@@ -2,12 +2,25 @@ package co.dbdigital.alfred.llm.claude
 
 import android.content.Intent
 import co.dbdigital.alfred.assistant.ActivityStarter
+import co.dbdigital.alfred.contacts.ContactsReader
+import co.dbdigital.alfred.contacts.LivePeople
+import co.dbdigital.alfred.contacts.PhoneContact
 import co.dbdigital.alfred.data.Effort
 import co.dbdigital.alfred.llm.Conversation
 import co.dbdigital.alfred.llm.LlmTool
 import co.dbdigital.alfred.llm.Message
 import co.dbdigital.alfred.llm.Part
 import co.dbdigital.alfred.llm.Role
+import co.dbdigital.alfred.remote.sanitiseToolSchema
+import co.dbdigital.alfred.sms.SendOutcome
+import co.dbdigital.alfred.sms.Sms
+import co.dbdigital.alfred.sms.SmsReader
+import co.dbdigital.alfred.sms.SmsSender
+import co.dbdigital.alfred.tools.LocalToolSource
+import co.dbdigital.alfred.tools.ToolDefinition
+import co.dbdigital.alfred.tools.ToolRegistry
+import co.dbdigital.alfred.tools.ToolResult
+import co.dbdigital.alfred.tools.ToolSource
 import co.dbdigital.alfred.tools.local.alarm.SetAlarmTool
 import co.dbdigital.alfred.tools.local.alarm.ShowAlarmsTool
 import co.dbdigital.alfred.tools.local.calendar.CalendarGateway
@@ -16,12 +29,17 @@ import co.dbdigital.alfred.tools.local.calendar.CreateEventTool
 import co.dbdigital.alfred.tools.local.calendar.EventInstance
 import co.dbdigital.alfred.tools.local.calendar.ListEventsTool
 import co.dbdigital.alfred.tools.local.calendar.NewEvent
+import co.dbdigital.alfred.tools.local.contacts.FindContactTool
+import co.dbdigital.alfred.tools.local.sms.ReadTextsTool
+import co.dbdigital.alfred.tools.local.sms.SendTextTool
 import co.dbdigital.alfred.tools.local.time.GetCurrentTimeTool
 import com.anthropic.core.jsonMapper
 import com.fasterxml.jackson.databind.JsonNode
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -50,23 +68,61 @@ class ClaudeStrictLimitsTest {
         override suspend fun insert(e: NewEvent): Long = 1
     }
 
+    private object NoContacts : ContactsReader {
+        override suspend fun all(): List<PhoneContact> = emptyList()
+    }
+
+    private object NoTexts : SmsReader, SmsSender {
+        override suspend fun inbox(sinceMillis: Long, limit: Int): List<Sms> = emptyList()
+        override suspend fun send(number: String, text: String): SendOutcome = SendOutcome.NotAllowed
+    }
+
+    private val noPeople = LivePeople { emptyList() }
+
     private val clock = Clock.fixed(Instant.parse("2026-12-02T10:00:00Z"), ZoneId.of("Europe/London"))
 
-    private fun localTools(): List<LlmTool> = listOf(
-        GetCurrentTimeTool(clock),
-        SetAlarmTool(NoStarter) { Intent() },
-        ShowAlarmsTool(NoStarter) { Intent() },
-        ListEventsTool(NoCalendar, clock),
-        CreateEventTool(NoCalendar, clock) { null },
-    ).map { LlmTool(it.definition.name, it.definition.description, it.definition.inputSchema) }
+    /** Every local tool the app registers (di/ToolsModule), M5's contacts and SMS tools included. */
+    private val localSource = LocalToolSource(
+        setOf(
+            GetCurrentTimeTool(clock),
+            SetAlarmTool(NoStarter) { Intent() },
+            ShowAlarmsTool(NoStarter) { Intent() },
+            ListEventsTool(NoCalendar, clock),
+            CreateEventTool(NoCalendar, clock) { null },
+            FindContactTool(NoContacts, noPeople),
+            ReadTextsTool(NoTexts, NoContacts, noPeople, clock),
+            SendTextTool(NoTexts, NoContacts, noPeople, NoStarter),
+        ),
+    )
 
-    /** Recorded `tools/list` result of the M4 server (server/tests, all 23 tools). */
-    private fun serverTools(): List<LlmTool> {
-        val text = javaClass.classLoader!!.getResource("m4_server_tools_list.json")!!.readText()
-        return Json.parseToJsonElement(text).jsonObject["tools"]!!.jsonArray.map {
-            val t = it.jsonObject
-            LlmTool(t["name"]!!.jsonPrimitive.content, t["description"]!!.jsonPrimitive.content, t["inputSchema"]!!.jsonObject)
+    /**
+     * Recorded `tools/list` result of the M5 server (all 28 tools, from a scratch server), read the way
+     * HttpMcpClient reads it: schemas sanitised and the `_meta` markers applied.
+     */
+    private val serverSource = object : ToolSource {
+        override val id = "server"
+        override suspend fun listTools(): List<ToolDefinition> {
+            val text = javaClass.classLoader!!.getResource("m5_server_tools_list.json")!!.readText()
+            return Json.parseToJsonElement(text).jsonObject["tools"]!!.jsonArray.map {
+                val t = it.jsonObject
+                val meta = t["_meta"]?.jsonObject
+                ToolDefinition(
+                    name = t["name"]!!.jsonPrimitive.content,
+                    description = t["description"]!!.jsonPrimitive.content,
+                    inputSchema = sanitiseToolSchema(t["inputSchema"]!!.jsonObject),
+                    requiresConfirmation = meta?.get("alfred/requiresConfirmation")?.jsonPrimitive?.booleanOrNull ?: false,
+                    hidden = meta?.get("alfred/hidden")?.jsonPrimitive?.booleanOrNull ?: false,
+                )
+            }
         }
+        override suspend fun callTool(name: String, args: JsonObject) = ToolResult(emptyList())
+    }
+
+    private fun definitionCount(): Int = runBlocking { localSource.listTools().size + serverSource.listTools().size }
+
+    /** What Claude is offered: the registry's tools (hidden ones filtered out), as ToolLoop maps them. */
+    private fun offeredTools(): List<LlmTool> = runBlocking {
+        ToolRegistry(listOf(localSource, serverSource)).tools().map { LlmTool(it.name, it.description, it.inputSchema) }
     }
 
     private fun sentTools(tools: List<LlmTool>): List<JsonNode> {
@@ -83,14 +139,16 @@ class ClaudeStrictLimitsTest {
         return (props - required).size
     }
 
-    @Test fun m4Tools_withinLimits() {
-        val tools = sentTools(localTools() + serverTools())
+    @Test fun m5Tools_withinLimits() {
+        val tools = sentTools(offeredTools())
         val strict = tools.filter(::isStrict)
         val optional = strict.sumOf(::optionalCount)
-        println("M4 tools sent=${tools.size} strict=${strict.size} optionalAcrossStrict=$optional")
+        println("M5 tools sent=${tools.size} strict=${strict.size} optionalAcrossStrict=$optional")
 
-        assertEquals(28, localTools().size + serverTools().size)
+        assertEquals(36, definitionCount())
+        assertEquals(35, offeredTools().size)
         assertFalse("ping must not be sent", tools.any { it["name"].asText() == "ping" })
+        assertFalse("hidden preview_email must not be sent", tools.any { it["name"].asText() == "preview_email" })
         assertTrue("strict tools ${strict.size} > 20", strict.size <= 20)
         assertTrue("optional params across strict tools $optional > 24", optional <= 24)
         for (noArg in listOf("list_lists", "list_people", "list_facts", "show_alarms", "get_current_time")) {
@@ -100,10 +158,35 @@ class ClaudeStrictLimitsTest {
     }
 
     @Test fun addReminder_staysStrict() {
-        val tools = sentTools(localTools() + serverTools())
-        for (write in listOf("add_reminder", "cancel_reminder", "snooze_reminder", "remember_fact", "add_person", "set_alarm", "create_event")) {
+        val tools = sentTools(offeredTools())
+        val writes = listOf(
+            "add_reminder", "cancel_reminder", "snooze_reminder", "remember_fact", "add_person", "set_alarm", "create_event",
+            "send_text", "send_email", "reply_email",
+        )
+        for (write in writes) {
             assertTrue("$write should stay strict", isStrict(tools.single { it["name"].asText() == write }))
         }
+    }
+
+    /** Claude rejected the real M5 set as "compiled grammar is too large": the provider steps the strict budget down. */
+    @Test fun smallerStrictBudgetsKeepSendsStrict() {
+        for (budget in listOf(12, 6)) {
+            val conv = Conversation("s", "", listOf(Message(Role.USER, listOf(Part.Text("hi")))), offeredTools())
+            val body: JsonNode = mapper.valueToTree(ClaudeMapping.buildParams(conv, "claude-opus-5-5", Effort.MEDIUM, budget)._body())
+            val tools = body["tools"].toList()
+            assertTrue("budget $budget", tools.count(::isStrict) <= budget)
+            for (send in listOf("send_text", "send_email", "reply_email")) {
+                assertTrue("$send should stay strict at budget $budget", isStrict(tools.single { it["name"].asText() == send }))
+            }
+        }
+    }
+
+    @Test fun strictBudgetStepsDownToNone() {
+        assertEquals(12, ClaudeProvider.nextStrictBudget(20))
+        assertEquals(6, ClaudeProvider.nextStrictBudget(12))
+        assertEquals(0, ClaudeProvider.nextStrictBudget(6))
+        assertEquals(null, ClaudeProvider.nextStrictBudget(0))
+        assertFalse(ClaudeProvider.isGrammarTooLarge(IllegalStateException("grammar is too large")))
     }
 
     @Test fun readOnlyToolsLoseStrictFirst() {
@@ -119,6 +202,16 @@ class ClaudeStrictLimitsTest {
         assertTrue("add_big has the most optionals but is a write, so it stays strict", "add_big" in strict)
         assertTrue((1..10).none { "list_$it" in strict })
         assertTrue((1..9).all { "write_$it" in strict })
+    }
+
+    @Test fun readPrefixIsReadOnly() {
+        // read_email has more optionals than send_email, but only the read may lose strict first.
+        val tools = listOf(toolWithOptionals("send_email", 2), toolWithOptionals("read_email", 1)) +
+            (1..19).map { toolWithOptionals("write_$it", 1) }
+        // 21 strict candidates: one must go, and it is the read.
+        val strict = sentTools(tools).filter(::isStrict).map { it["name"].asText() }
+        assertFalse("read_email" in strict)
+        assertTrue("send_email" in strict)
     }
 
     private fun toolWithOptionals(name: String, optional: Int): LlmTool = LlmTool(

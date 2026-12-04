@@ -3,8 +3,10 @@ package co.dbdigital.alfred.ui.people
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.dbdigital.alfred.lists.FactEntity
 import co.dbdigital.alfred.lists.GiftIdeaEntity
 import co.dbdigital.alfred.lists.PersonEntity
+import co.dbdigital.alfred.memory.MemoryRepository
 import co.dbdigital.alfred.people.AddResult
 import co.dbdigital.alfred.people.Birthday
 import co.dbdigital.alfred.people.PeopleRepository
@@ -17,6 +19,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 
 const val NO_PEOPLE_MESSAGE = "No one yet. Tell Alfred about someone, or tap + to add them."
@@ -37,6 +42,11 @@ fun formatBirthday(month: Int?, day: Int?, year: Int?): String? {
     if (month == null || day == null || month !in 1..12) return null
     return listOfNotNull(day.toString(), monthName(month), year?.toString()).joinToString(" ")
 }
+
+private val birthdayLineFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+
+/** "Birthday · Fri 11 Dec", the Coming up line. */
+fun birthdayLine(date: LocalDate): String = "Birthday · ${date.format(birthdayLineFormat)}"
 
 fun deleteQuestion(name: String) = "Delete $name and their gift ideas?"
 
@@ -62,6 +72,13 @@ fun parseBirthday(month: Int?, day: Int?, year: String): BirthdayParse {
     if (month == null || day == null || day > daysInMonth(month)) return BirthdayParse.Invalid
     val yearValue = if (y.isEmpty()) null else y.toIntOrNull()?.takeIf { it in 1000..9999 } ?: return BirthdayParse.Invalid
     return BirthdayParse.Valid(Birthday(month, day, yearValue))
+}
+
+/** People whose name or any nickname contains [query], ignoring case; a blank query keeps everyone. */
+fun filterPeople(people: List<PersonEntity>, query: String): List<PersonEntity> {
+    val q = query.trim()
+    if (q.isEmpty()) return people
+    return people.filter { p -> p.name.contains(q, ignoreCase = true) || p.nicknames.any { it.contains(q, ignoreCase = true) } }
 }
 
 data class PeopleState(val loaded: Boolean = false, val people: List<PersonEntity> = emptyList())
@@ -158,17 +175,25 @@ data class PersonDetailState(
     val person: PersonEntity? = null,
     /** Unbought ideas first. */
     val gifts: List<GiftIdeaEntity> = emptyList(),
+    /** What Alfred remembers about this person, most recently updated first. */
+    val facts: List<FactEntity> = emptyList(),
 )
 
 @HiltViewModel
 class PersonDetailViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val repo: PeopleRepository,
+    memory: MemoryRepository,
 ) : ViewModel() {
     private val personId: String = checkNotNull(savedState["id"])
 
-    val state: StateFlow<PersonDetailState> = combine(repo.person(personId), repo.giftIdeas(personId)) { person, gifts ->
-        PersonDetailState(loaded = true, person = person, gifts = gifts.sortedBy { it.bought })
+    val state: StateFlow<PersonDetailState> = combine(repo.person(personId), repo.giftIdeas(personId), memory.facts()) { person, gifts, facts ->
+        PersonDetailState(
+            loaded = true,
+            person = person,
+            gifts = gifts.sortedBy { it.bought },
+            facts = facts.filter { it.personId == personId },
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonDetailState())
 
     private val _message = MutableStateFlow<String?>(null)

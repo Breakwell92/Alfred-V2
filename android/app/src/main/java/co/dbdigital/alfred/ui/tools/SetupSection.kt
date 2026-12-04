@@ -1,0 +1,259 @@
+package co.dbdigital.alfred.ui.tools
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import co.dbdigital.alfred.ui.components.AlfredListRow
+import co.dbdigital.alfred.ui.components.SecondaryButton
+import co.dbdigital.alfred.ui.home.SetupStatus
+import co.dbdigital.alfred.ui.home.TEXTS_PERMISSIONS
+import co.dbdigital.alfred.ui.home.readExactAlarmsAllowed
+import co.dbdigital.alfred.ui.home.readIsDefaultAssistant
+import co.dbdigital.alfred.ui.home.readNotificationsGranted
+import co.dbdigital.alfred.ui.home.shouldAutoAskNotifications
+import co.dbdigital.alfred.ui.theme.AlfredTheme
+
+private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+
+private fun Context.granted(permission: String) =
+    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+private fun Context.findActivity(): Activity? {
+    var c = this
+    while (c is android.content.ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+/** Tries each intent in turn; an unresolvable one falls through to the next. */
+private fun Context.startFirstAvailable(vararg intents: Intent) {
+    for (intent in intents) {
+        try {
+            startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // try the next fallback
+        } catch (_: SecurityException) {
+            // try the next fallback
+        }
+    }
+}
+
+private fun Context.openAppDetails() = startFirstAvailable(
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+    Intent(Settings.ACTION_SETTINGS),
+)
+
+private fun Context.openExactAlarmSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        startFirstAvailable(
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", packageName, null)),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+    } else {
+        openAppDetails()
+    }
+}
+
+private fun Context.openAssistantSettings() = startFirstAvailable(
+    Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
+    Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+    Intent(Settings.ACTION_SETTINGS),
+)
+
+/** The phone-side setup checks (permissions, default assistant), re-read by [refresh]. */
+@Stable
+class DeviceSetupState(private val context: Context) {
+    var mic by mutableStateOf(context.granted(Manifest.permission.RECORD_AUDIO))
+        private set
+    var calendar by mutableStateOf(CALENDAR_PERMISSIONS.all { context.granted(it) })
+        private set
+    var isDefault by mutableStateOf(readIsDefaultAssistant(context))
+        private set
+    var notifications by mutableStateOf(readNotificationsGranted(context))
+        private set
+    var exactAlarms by mutableStateOf(readExactAlarmsAllowed(context))
+        private set
+    var texts by mutableStateOf(TEXTS_PERMISSIONS.all { context.granted(it) })
+        private set
+
+    fun refresh() {
+        mic = context.granted(Manifest.permission.RECORD_AUDIO)
+        calendar = CALENDAR_PERMISSIONS.all { context.granted(it) }
+        isDefault = readIsDefaultAssistant(context)
+        notifications = readNotificationsGranted(context)
+        exactAlarms = readExactAlarmsAllowed(context)
+        texts = TEXTS_PERMISSIONS.all { context.granted(it) }
+    }
+
+    fun status(apiKeySet: Boolean, serverConfigured: Boolean) =
+        SetupStatus(mic, calendar, apiKeySet, isDefault, serverConfigured, notifications, exactAlarms, texts)
+}
+
+/** A [DeviceSetupState] that re-reads every time the screen resumes. */
+@Composable
+fun rememberDeviceSetupState(): DeviceSetupState {
+    val context = LocalContext.current
+    val state = remember(context) { DeviceSetupState(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
+    return state
+}
+
+/** Asks for the notification permission once, the first time the app opens without it. */
+@Composable
+fun AutoAskNotifications(setup: DeviceSetupState) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { setup.refresh() }
+    LaunchedEffect(Unit) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (shouldAutoAskNotifications(Build.VERSION.SDK_INT, setup.notifications, askedBefore(context, permission))) {
+            markAsked(context, permission)
+            launcher.launch(permission)
+        }
+    }
+}
+
+/** The setup checklist: each step with a done tick or the button that does it. */
+@Composable
+fun SetupSection(apiKeySet: Boolean, serverConfigured: Boolean, onAddApiKey: () -> Unit, onAddServer: () -> Unit) {
+    val context = LocalContext.current
+    val setup = rememberDeviceSetupState()
+
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { setup.refresh() }
+    val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { setup.refresh() }
+    val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { setup.refresh() }
+    val textsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { setup.refresh() }
+
+    // Once denied with no rationale on offer, the system will not show the dialog again.
+    fun permanentlyDenied(vararg permissions: String): Boolean {
+        val activity = context.findActivity() ?: return false
+        return permissions.any {
+            !context.granted(it) && !activity.shouldShowRequestPermissionRationale(it) && askedBefore(context, it)
+        }
+    }
+
+    val status = setup.status(apiKeySet, serverConfigured)
+
+    Column {
+        SetupRow("Microphone", "So Alfred can hear you.", status.micGranted, "Allow microphone") {
+            if (permanentlyDenied(Manifest.permission.RECORD_AUDIO)) context.openAppDetails()
+            else {
+                markAsked(context, Manifest.permission.RECORD_AUDIO)
+                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        SetupRow("Calendar", "So Alfred can read and add events.", status.calendarGranted, "Allow calendar") {
+            if (permanentlyDenied(*CALENDAR_PERMISSIONS)) context.openAppDetails()
+            else {
+                CALENDAR_PERMISSIONS.forEach { markAsked(context, it) }
+                calendarLauncher.launch(CALENDAR_PERMISSIONS)
+            }
+        }
+        SetupRow("API key", "Your Anthropic key, stored encrypted on this phone.", status.apiKeySet, "Add API key", onAddApiKey)
+        SetupRow(
+            "Default assistant",
+            when (status.isDefaultAssistant) {
+                true -> "Alfred is your digital assistant."
+                false -> "Make Alfred answer the side key."
+                null -> "Check in Android settings that Alfred is your digital assistant."
+            },
+            status.isDefaultAssistant == true,
+            "Set as digital assistant",
+        ) { context.openAssistantSettings() }
+        SetupRow(
+            "Alfred server",
+            "So Alfred can keep your lists.",
+            status.serverConfigured,
+            "Add server",
+            onAddServer,
+        )
+
+        SetupRow(
+            "Notifications",
+            "So reminders and birthdays can show up.",
+            status.notificationsGranted,
+            "Allow notifications",
+        ) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permanentlyDenied(Manifest.permission.POST_NOTIFICATIONS)) {
+                context.openAppDetails()
+            } else {
+                markAsked(context, Manifest.permission.POST_NOTIFICATIONS)
+                notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        SetupRow(
+            "Exact alarms",
+            "So reminders fire on the minute.",
+            status.exactAlarmsAllowed,
+            "Allow exact alarms",
+        ) { context.openExactAlarmSettings() }
+        SetupRow(
+            "Texts",
+            if (status.textsGranted) "Alfred can read and send texts and find your contacts."
+            else "So Alfred can read and send texts and find your contacts. Android blocks this for sideloaded " +
+                "apps until you allow it: App info → ⋮ → Allow restricted settings, then come back and tap Allow texts.",
+            status.textsGranted,
+            "Allow texts",
+        ) {
+            // A blocked (restricted) request returns denied with no rationale, so the next tap opens App info.
+            if (permanentlyDenied(*TEXTS_PERMISSIONS)) context.openAppDetails()
+            else {
+                TEXTS_PERMISSIONS.forEach { markAsked(context, it) }
+                textsLauncher.launch(TEXTS_PERMISSIONS)
+            }
+        }
+
+        AlfredListRow(
+            title = "Side key on Samsung",
+            subtitle = "Settings → Advanced features → Side button → Press and hold → Digital assistant",
+        )
+    }
+}
+
+@Composable
+private fun SetupRow(title: String, detail: String, done: Boolean, actionLabel: String, onAction: () -> Unit) {
+    val colors = AlfredTheme.colors
+    Column {
+        AlfredListRow(
+            title = title,
+            subtitle = detail,
+            trailing = {
+                if (done) Icon(Icons.Outlined.Check, contentDescription = "Done", tint = colors.textMuted)
+                else SecondaryButton(actionLabel, onClick = onAction)
+            },
+        )
+        HorizontalDivider(color = colors.hairline)
+    }
+}
+
+// shouldShowRequestPermissionRationale is also false before the first ask, so remember we have asked.
+private fun prefs(context: Context) = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+private fun askedBefore(context: Context, permission: String) = prefs(context).getBoolean(permission, false)
+private fun markAsked(context: Context, permission: String) = prefs(context).edit().putBoolean(permission, true).apply()

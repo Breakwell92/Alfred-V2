@@ -29,9 +29,9 @@ class ListEventsToolTest {
 
     @Test fun listEventsFormatsCompactly() = runBlocking {
         val g = Fake(listOf(
-            EventInstance("Holiday", z("2026-12-04T00:00:00Z[Europe/London]"), z("2026-12-05T00:00:00Z[Europe/London]"), null, true),
-            EventInstance("Lunch with Sam", z("2026-12-04T13:00:00Z[Europe/London]"), z("2026-12-04T14:00:00Z[Europe/London]"), "Côte", false),
-            EventInstance("Standup", z("2026-12-04T15:00:00Z[Europe/London]"), z("2026-12-04T15:15:00Z[Europe/London]"), "  ", false),
+            EventInstance(1, "Holiday", z("2026-12-04T00:00:00Z[Europe/London]"), z("2026-12-05T00:00:00Z[Europe/London]"), null, null, true),
+            EventInstance(2, "Lunch with Sam", z("2026-12-04T13:00:00Z[Europe/London]"), z("2026-12-04T14:00:00Z[Europe/London]"), "Côte", null, false),
+            EventInstance(3, "Standup", z("2026-12-04T15:00:00Z[Europe/London]"), z("2026-12-04T15:15:00Z[Europe/London]"), "  ", null, false),
         ))
         val r = ListEventsTool(g, clock).call(args())
         assertEquals(

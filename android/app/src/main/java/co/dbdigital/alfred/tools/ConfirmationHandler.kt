@@ -1,7 +1,13 @@
 package co.dbdigital.alfred.tools
 
-import kotlinx.serialization.json.JsonObject
+sealed interface ConfirmOutcome {
+    data object Yes : ConfirmOutcome
+    data object No : ConfirmOutcome
+    data class Change(val words: String) : ConfirmOutcome
+    data object Unclear : ConfirmOutcome
+    data object Interrupted : ConfirmOutcome
+}
 
 fun interface ConfirmationHandler {
-    suspend fun confirm(tool: ToolDefinition, args: JsonObject): Boolean
+    suspend fun confirm(draft: Draft): ConfirmOutcome
 }

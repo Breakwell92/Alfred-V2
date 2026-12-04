@@ -13,6 +13,7 @@ async fn test_app() -> axum::Router {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(TOKEN),
         tz: chrono_tz::Europe::London,
+        gmail: None,
     })
 }
 
@@ -130,6 +131,7 @@ async fn empty_configured_token_rejects_everything() {
         pool: open_memory_db().await.unwrap(),
         token: Arc::from(""),
         tz: chrono_tz::Europe::London,
+        gmail: None,
     });
     let res = app
         .oneshot(

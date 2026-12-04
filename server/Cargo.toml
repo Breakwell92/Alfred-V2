@@ -19,6 +19,12 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v7"] }
 chrono-tz = "0.10.4"
+base64 = "0.23.1"
+sha2 = "0.11.3"
+rand = "0.10.4"
+url = "2.5.9"
+async-trait = "0.1.92"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"

@@ -39,7 +39,8 @@ object ClaudeMapping {
     /** Claude's structured-output limits per request: more strict tools or optional parameters than this is a 400. */
     const val MAX_STRICT_TOOLS = 20
     const val MAX_STRICT_OPTIONAL_PARAMS = 24
-    private val READ_ONLY_PREFIXES = listOf("list_", "recall_", "find_", "upcoming_")
+    private val READ_ONLY_PREFIXES = listOf("list_", "recall_", "find_", "upcoming_", "read_")
+    private val SEND_PREFIXES = listOf("send_", "reply_")
 
     /** The server's reachability check is for the app, not for Claude. */
     private val EXCLUDED_TOOLS = setOf("ping", "server_ping")
@@ -51,7 +52,12 @@ object ClaudeMapping {
      * No `thinking` (adaptive by default), no `tool_choice` (auto) and no `temperature`:
      * claude-opus-5-5 rejects forced tool choice, `thinking: disabled` and `temperature`.
      */
-    fun buildParams(conv: Conversation, model: String, effort: Effort): MessageCreateParams {
+    fun buildParams(
+        conv: Conversation,
+        model: String,
+        effort: Effort,
+        maxStrictTools: Int = MAX_STRICT_TOOLS,
+    ): MessageCreateParams {
         val builder = MessageCreateParams.builder()
             .model(model)
             .maxTokens(MAX_TOKENS)
@@ -62,7 +68,7 @@ object ClaudeMapping {
             .putAdditionalHeader("anthropic-beta", FALLBACK_BETA)
             .putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
         val tools = conv.tools.filterNot { it.name in EXCLUDED_TOOLS }
-        val strict = strictToolNames(tools)
+        val strict = strictToolNames(tools, maxStrictTools)
         tools.forEach { builder.addTool(toTool(it, it.name in strict)) }
         return builder.build()
     }
@@ -124,20 +130,25 @@ object ClaudeMapping {
     /**
      * Tools with no parameters gain nothing from strict mode, so only tools with at least one property are strict.
      * If that still breaks Claude's limits, strict is dropped from read-only tools first (names starting `list_`,
-     * `recall_`, `find_` or `upcoming_`: a wrong argument there is harmless), then from the tools with the most
+     * `recall_`, `find_`, `upcoming_` or `read_`: a wrong argument there is harmless), then from the tools with the most
      * optional parameters.
      */
-    internal fun strictToolNames(tools: List<LlmTool>): Set<String> {
+    internal fun strictToolNames(tools: List<LlmTool>, maxTools: Int = MAX_STRICT_TOOLS): Set<String> {
         val candidates = tools.filter { propertyNames(it).isNotEmpty() }.toMutableList()
         fun optionalTotal() = candidates.sumOf(::optionalCount)
-        if (candidates.size <= MAX_STRICT_TOOLS && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) {
+        if (candidates.size <= maxTools && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) {
             return candidates.mapTo(LinkedHashSet()) { it.name }
         }
         // Stable sort keeps the original order among ties, so the result is deterministic.
-        val dropOrder = candidates.sortedWith(compareByDescending<LlmTool> { isReadOnly(it) }.thenByDescending(::optionalCount))
+        // Sending tools keep strict longest: their arguments become a message someone else receives.
+        val dropOrder = candidates.sortedWith(
+            compareByDescending<LlmTool> { isReadOnly(it) }
+                .thenBy { isSend(it) }
+                .thenByDescending(::optionalCount),
+        )
         val dropped = mutableListOf<String>()
         for (tool in dropOrder) {
-            if (candidates.size <= MAX_STRICT_TOOLS && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) break
+            if (candidates.size <= maxTools && optionalTotal() <= MAX_STRICT_OPTIONAL_PARAMS) break
             candidates.remove(tool)
             dropped += tool.name
         }
@@ -146,6 +157,8 @@ object ClaudeMapping {
     }
 
     private fun isReadOnly(tool: LlmTool): Boolean = READ_ONLY_PREFIXES.any { tool.name.startsWith(it) }
+
+    private fun isSend(tool: LlmTool): Boolean = SEND_PREFIXES.any { tool.name.startsWith(it) }
 
     private fun propertyNames(tool: LlmTool): Set<String> =
         (tool.inputSchema["properties"] as? JsonObject)?.keys ?: emptySet()
